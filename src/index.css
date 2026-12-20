@@ -47,3 +47,139 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(239, 68, 68, 0.55);
 }
+
+/* Automatic Festive Christmas Theme (Dec 1 – Jan 5 UTC) */
+@keyframes christmas-twinkle {
+  0%, 100% {
+    opacity: 0.98;
+    filter: brightness(1.12);
+  }
+  50% {
+    opacity: 0.42;
+    filter: brightness(0.75);
+  }
+}
+
+.christmas-bulb {
+  animation: christmas-twinkle 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-bulb {
+    animation: none;
+    opacity: 0.9;
+  }
+}
+
+.theme-christmas {
+  background:
+    radial-gradient(ellipse 90% 50% at 50% -10%, rgba(20, 83, 45, 0.46) 0%, transparent 72%),
+    radial-gradient(ellipse 50% 35% at 88% 10%, rgba(217, 119, 6, 0.2) 0%, transparent 65%),
+    radial-gradient(ellipse 50% 35% at 10% 15%, rgba(185, 28, 28, 0.26) 0%, transparent 65%),
+    radial-gradient(ellipse 70% 45% at 50% 105%, rgba(20, 83, 45, 0.28) 0%, transparent 70%),
+    #060b08;
+}
+
+.theme-christmas .atelier-panel {
+  background: linear-gradient(180deg, rgba(14, 29, 21, 0.88) 0%, rgba(8, 17, 13, 0.94) 100%);
+  border-color: rgba(245, 208, 122, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 208, 122, 0.14),
+    0 14px 36px -16px rgba(0, 0, 0, 0.85);
+}
+
+.theme-christmas .festive-header {
+  border-color: rgba(245, 208, 122, 0.28);
+  background: linear-gradient(90deg, rgba(9, 22, 14, 0.94) 0%, rgba(18, 11, 11, 0.93) 50%, rgba(9, 22, 14, 0.94) 100%);
+}
+
+.theme-christmas .festive-footer {
+  border-color: rgba(245, 208, 122, 0.2);
+  background: linear-gradient(90deg, rgba(7, 16, 11, 0.92) 0%, rgba(15, 9, 9, 0.9) 50%, rgba(7, 16, 11, 0.92) 100%);
+}
+
+.theme-christmas ::-webkit-scrollbar-track {
+  background: #07110c;
+}
+
+.theme-christmas ::-webkit-scrollbar-thumb {
+  background: rgba(245, 208, 122, 0.35);
+}
+
+.theme-christmas ::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 208, 122, 0.6);
+}
+
+.festive-banner {
+  background: linear-gradient(90deg, rgba(20, 83, 45, 0.45) 0%, rgba(127, 29, 29, 0.32) 55%, rgba(120, 53, 15, 0.35) 100%);
+  box-shadow: inset 0 1px 0 rgba(245, 208, 122, 0.22), 0 16px 40px -20px rgba(0, 0, 0, 0.85);
+}
+
+.christmas-auth-card {
+  background: linear-gradient(180deg, rgba(11, 27, 19, 0.84) 0%, rgba(7, 15, 11, 0.92) 100%);
+  border-color: rgba(245, 208, 122, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 208, 122, 0.2),
+    0 24px 64px -20px rgba(0, 0, 0, 0.9),
+    0 0 48px -18px rgba(217, 119, 6, 0.28);
+  backdrop-filter: blur(14px);
+}
+
+/* Lively Christmas Console Terminal (Dec 1 – Jan 5 UTC) */
+@keyframes christmas-cursor-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes christmas-snow-pan {
+  0% {
+    background-position: 0px 0px, 40px 20px, 80px 60px;
+  }
+  100% {
+    background-position: 18px 180px, 24px 240px, 102px 210px;
+  }
+}
+
+.festive-terminal-shell {
+  background: linear-gradient(180deg, rgba(7, 19, 13, 0.96) 0%, rgba(5, 12, 9, 0.98) 100%);
+  border-color: rgba(245, 208, 122, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 208, 122, 0.18),
+    0 20px 50px -24px rgba(0, 0, 0, 0.92),
+    0 0 40px -22px rgba(52, 211, 153, 0.28);
+}
+
+.festive-terminal-viewport {
+  background-color: #040b08;
+  background-image:
+    radial-gradient(ellipse 75% 45% at 12% 0%, rgba(20, 83, 45, 0.32) 0%, transparent 65%),
+    radial-gradient(ellipse 60% 40% at 92% 8%, rgba(185, 28, 28, 0.2) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 40% at 50% 100%, rgba(217, 119, 6, 0.14) 0%, transparent 70%);
+}
+
+.festive-terminal-snow {
+  background-image:
+    radial-gradient(1.2px 1.2px at 18px 24px, rgba(248, 250, 252, 0.32) 50%, transparent 100%),
+    radial-gradient(1.4px 1.4px at 96px 74px, rgba(245, 208, 122, 0.28) 50%, transparent 100%),
+    radial-gradient(1.1px 1.1px at 154px 132px, rgba(226, 232, 240, 0.24) 50%, transparent 100%);
+  background-size: 180px 180px, 240px 240px, 210px 210px;
+  animation: christmas-snow-pan 18s linear infinite;
+}
+
+.christmas-cursor {
+  animation: christmas-cursor-blink 1.05s steps(1, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-terminal-snow {
+    animation: none;
+  }
+  .christmas-cursor {
+    animation: none;
+    opacity: 0.9;
+  }
+}

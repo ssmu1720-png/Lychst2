@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Coins,
   Cpu,
   GitBranch,
   Github,
@@ -12,6 +11,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { EnvVarsEditor } from './EnvVarsEditor';
+import type { FestiveSeasonInfo } from '../lib/season';
 import {
   DEPLOY_REGIONS,
   DEPLOYMENT_PLANS,
@@ -29,11 +29,11 @@ import {
 interface CustomRepoDeployViewProps {
   authToken: string;
   currentUser: AuthUser;
+  season?: FestiveSeasonInfo;
   initialPlanId?: DeploymentPlanId;
   preferences: PlatformPreferences;
   onDeployed: (deployment: BotDeployment) => void;
   onOpenTemplates: () => void;
-  onOpenCoins: () => void;
 }
 
 function deriveRepoInfo(rawInput: string): { repoUrl: string; repoFullName: string; defaultName: string } {
@@ -68,11 +68,11 @@ function deriveRepoInfo(rawInput: string): { repoUrl: string; repoFullName: stri
 export function CustomRepoDeployView({
   authToken,
   currentUser,
+  season,
   initialPlanId = 'plan_15d',
   preferences,
   onDeployed,
   onOpenTemplates,
-  onOpenCoins,
 }: CustomRepoDeployViewProps) {
   const [repoInput, setRepoInput] = useState('');
   const [nameEditedManually, setNameEditedManually] = useState(false);
@@ -88,7 +88,6 @@ export function CustomRepoDeployView({
   }, [initialPlanId]);
 
   const selectedPlan = DEPLOYMENT_PLANS.find((p) => p.id === planId) ?? DEPLOYMENT_PLANS[0];
-  const hasEnoughCoins = currentUser.unlimitedCoins || currentUser.coinBalance >= selectedPlan.coinCost;
   const quotaReached =
     !currentUser.isAdmin && currentUser.activeDeploymentsCount >= currentUser.maxDeployments;
 
@@ -242,19 +241,20 @@ export function CustomRepoDeployView({
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-medium text-slate-200">
-              Hosting Plan &amp; Dedicated RAM (1 Coin = 1 KSH)
+              Resource Tier &amp; Dedicated RAM (Free)
             </span>
             <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+              {season?.active && (
+                <span className="text-amber-200/90">
+                  Christmas bonus: 2 free (30d)
+                </span>
+              )}
               <span className="text-slate-400">
                 Quota:{' '}
                 <span className="text-slate-200">
                   {currentUser.activeDeploymentsCount}/
                   {currentUser.isAdmin ? '∞' : currentUser.maxDeployments}
                 </span>
-              </span>
-              <span className="text-rose-300">
-                Balance:{' '}
-                {currentUser.unlimitedCoins ? 'Unlimited' : `${currentUser.coinBalance} Coins`}
               </span>
             </div>
           </div>
@@ -284,8 +284,8 @@ export function CustomRepoDeployView({
                     <span className="font-display text-base font-semibold text-slate-100">
                       {plan.name}
                     </span>
-                    <span className="font-mono text-xs font-semibold text-rose-300 tabular-nums">
-                      {plan.coinCost} Coins
+                    <span className="font-mono text-xs font-semibold text-emerald-400">
+                      Free
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-2 font-mono text-[11px] text-emerald-400 tabular-nums">
@@ -300,23 +300,11 @@ export function CustomRepoDeployView({
             })}
           </div>
 
-          {(!hasEnoughCoins || quotaReached) && (
+          {quotaReached && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
               <span>
-                {quotaReached
-                  ? `You reached your deployment cap (${currentUser.maxDeployments}). Submit a request via Support to increase it.`
-                  : `Insufficient coins for ${selectedPlan.name} (${selectedPlan.coinCost} Coins required).`}
+                You reached your deployment cap ({currentUser.maxDeployments}). Submit a request via Support to increase it.
               </span>
-              {!hasEnoughCoins && (
-                <button
-                  type="button"
-                  onClick={onOpenCoins}
-                  className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500"
-                >
-                  <Coins className="h-3 w-3" />
-                  Buy Coins
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -544,13 +532,11 @@ export function CustomRepoDeployView({
           </div>
           <button
             type="submit"
-            disabled={deploying}
+            disabled={deploying || quotaReached}
             className="inline-flex items-center justify-center gap-2 rounded-md bg-gradient-to-b from-red-600 to-red-700 px-5 py-2 text-xs font-semibold text-white shadow-[0_1px_12px_rgba(220,38,38,0.28)] transition-all hover:from-red-500 hover:to-red-600 disabled:opacity-60 whitespace-nowrap shrink-0"
           >
             <Rocket className="h-3.5 w-3.5" />
-            {deploying
-              ? 'Cloning & Launching...'
-              : `Deploy (${currentUser.unlimitedCoins ? 'Unlimited' : `${selectedPlan.coinCost} Coins`})`}
+            {deploying ? 'Cloning & Launching...' : `Deploy Bot (${selectedPlan.memoryLimitMb} MB RAM)`}
           </button>
         </div>
       </form>

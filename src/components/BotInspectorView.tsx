@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -21,7 +21,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { EnvVarsEditor } from './EnvVarsEditor';
+import { ChristmasLightsStrand, HollyCornerSprig, SnowDriftBorder } from './FestiveDecorations';
 import { BotCpuRamRealtimeChart } from './RealtimeTelemetryCharts';
+import { getFestiveSeasonInfo, type FestiveSeasonInfo } from '../lib/season';
 import {
   DEPLOY_REGIONS,
   type BotDeployment,
@@ -37,6 +39,7 @@ import {
 interface BotInspectorViewProps {
   authToken: string;
   deployment: BotDeployment;
+  season?: FestiveSeasonInfo;
   initialTab?: 'logs' | 'settings' | 'networking' | 'security';
   onBack: () => void;
   onUpdated: (updated: BotDeployment) => void;
@@ -59,11 +62,14 @@ function formatTime(iso: string): string {
 export function BotInspectorView({
   authToken,
   deployment,
+  season,
   initialTab = 'logs',
   onBack,
   onUpdated,
   onDeleted,
 }: BotInspectorViewProps) {
+  const activeSeason = season ?? getFestiveSeasonInfo();
+  const isFestive = activeSeason.active;
   const [activeTab, setActiveTab] = useState<'logs' | 'settings' | 'networking' | 'security'>(initialTab);
   useEffect(() => {
     setActiveTab(initialTab);
@@ -71,6 +77,8 @@ export function BotInspectorView({
   const [logLevelFilter, setLogLevelFilter] = useState<'all' | LogEntry['level']>('all');
   const [logSearch, setLogSearch] = useState('');
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const logViewportRef = useRef<HTMLDivElement | null>(null);
 
   const [actionBusy, setActionBusy] = useState(false);
   const [rescanBusy, setRescanBusy] = useState(false);
@@ -148,6 +156,14 @@ export function BotInspectorView({
       return matchesLevel && matchesText;
     });
   }, [deployment.logs, logLevelFilter, logSearch]);
+
+  useEffect(() => {
+    if (!autoScroll || activeTab !== 'logs') return;
+    const el = logViewportRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [filteredLogs.length, autoScroll, activeTab, deployment.id]);
 
   const runAction = async (action: 'start' | 'stop' | 'restart' | 'redeploy') => {
     setActionBusy(true);
@@ -373,7 +389,13 @@ export function BotInspectorView({
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <section className="rounded-xl border border-red-500/30 bg-[#12070a]/95 p-5">
+      <section
+        className={`rounded-xl border p-5 ${
+          isFestive
+            ? 'atelier-panel border-amber-400/30'
+            : 'border-red-500/30 bg-[#12070a]/95'
+        }`}
+      >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1.5">
             <button
@@ -662,7 +684,7 @@ export function BotInspectorView({
                     type="text"
                     value={domainInput}
                     onChange={(e) => setDomainInput(e.target.value)}
-                    placeholder="api.yourdomain.com or mybot.up.railway.app"
+                    placeholder="api.yourdomain.com or mybot.a.run.app"
                     className="flex-1 rounded-md border border-red-950/90 bg-[#12070a] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
                   />
                   <div className="flex items-center gap-2 shrink-0">
@@ -716,13 +738,21 @@ export function BotInspectorView({
       )}
 
       {/* Workspace Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-red-950/80 bg-[#0d0508] p-1 w-fit">
+      <div
+        className={`flex flex-wrap items-center gap-1 rounded-lg border p-1 w-fit ${
+          isFestive
+            ? 'border-amber-400/25 bg-[#06130c]/90'
+            : 'border-red-950/80 bg-[#0d0508]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setActiveTab('logs')}
           className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'logs'
-              ? 'bg-red-600/20 text-red-300 border border-red-500/40'
+              ? isFestive
+                ? 'bg-emerald-700/40 text-amber-100 border border-amber-300/45'
+                : 'bg-red-600/20 text-red-300 border border-red-500/40'
               : 'text-slate-400 hover:text-slate-200 border border-transparent'
           }`}
         >
@@ -734,7 +764,9 @@ export function BotInspectorView({
           onClick={() => setActiveTab('settings')}
           className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'settings'
-              ? 'bg-red-600/20 text-red-300 border border-red-500/40'
+              ? isFestive
+                ? 'bg-emerald-700/40 text-amber-100 border border-amber-300/45'
+                : 'bg-red-600/20 text-red-300 border border-red-500/40'
               : 'text-slate-400 hover:text-slate-200 border border-transparent'
           }`}
         >
@@ -747,7 +779,9 @@ export function BotInspectorView({
             onClick={() => setActiveTab('networking')}
             className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'networking'
-                ? 'bg-red-600/20 text-red-300 border border-red-500/40'
+                ? isFestive
+                  ? 'bg-emerald-700/40 text-amber-100 border border-amber-300/45'
+                  : 'bg-red-600/20 text-red-300 border border-red-500/40'
                 : 'text-slate-400 hover:text-slate-200 border border-transparent'
             }`}
           >
@@ -760,7 +794,9 @@ export function BotInspectorView({
           onClick={() => setActiveTab('security')}
           className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'security'
-              ? 'bg-red-600/20 text-red-300 border border-red-500/40'
+              ? isFestive
+                ? 'bg-emerald-700/40 text-amber-100 border border-amber-300/45'
+                : 'bg-red-600/20 text-red-300 border border-red-500/40'
               : 'text-slate-400 hover:text-slate-200 border border-transparent'
           }`}
         >
@@ -771,8 +807,110 @@ export function BotInspectorView({
 
       {/* Tab 1: Console Logs */}
       {activeTab === 'logs' && (
-        <section className="rounded-xl border border-red-500/25 bg-[#0a0406]/95">
-          <div className="flex flex-col gap-3 border-b border-red-950/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <section
+          className={`relative rounded-xl border overflow-visible ${
+            isFestive
+              ? 'festive-terminal-shell border-amber-400/35'
+              : 'border-red-500/25 bg-[#0a0406]/95'
+          }`}
+        >
+          {isFestive && (
+            <>
+              <SnowDriftBorder />
+              <HollyCornerSprig position="top-left" />
+              <HollyCornerSprig position="top-right" />
+            </>
+          )}
+
+          {/* Terminal Window Chrome Bar */}
+          <div
+            className={`flex items-center justify-between gap-3 rounded-t-xl border-b px-4 py-2.5 ${
+              isFestive
+                ? 'border-amber-400/20 bg-gradient-to-r from-[#0a2114] via-[#1c0c0c] to-[#0a2114]'
+                : 'border-red-950/60 bg-[#110609]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                {isFestive ? (
+                  <>
+                    <span
+                      className="christmas-bulb h-2.5 w-2.5 rounded-full bg-red-500"
+                      style={{ boxShadow: '0 0 8px 1px rgba(239,68,68,0.85)', animationDelay: '0s' }}
+                    />
+                    <span
+                      className="christmas-bulb h-2.5 w-2.5 rounded-full bg-amber-300"
+                      style={{ boxShadow: '0 0 8px 1px rgba(252,211,77,0.85)', animationDelay: '0.7s' }}
+                    />
+                    <span
+                      className="christmas-bulb h-2.5 w-2.5 rounded-full bg-emerald-400"
+                      style={{ boxShadow: '0 0 8px 1px rgba(52,211,153,0.85)', animationDelay: '1.4s' }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <span className="h-2.5 w-2.5 rounded-full bg-red-500/80" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/70" />
+                  </>
+                )}
+              </div>
+              <span className="truncate font-mono text-[11px] text-slate-200">
+                {isFestive ? '❄ ' : ''}lyrihost@{deployment.id}:~/{deployment.name.toLowerCase().replace(/\s+/g, '-')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+              {isFestive && (
+                <span className="hidden sm:inline text-amber-200/85">
+                  Holiday Runtime Console
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  deployment.status === 'online'
+                    ? 'text-emerald-300'
+                    : deployment.status === 'building'
+                      ? 'text-amber-300'
+                      : deployment.status === 'failed'
+                        ? 'text-rose-400'
+                        : 'text-slate-400'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    deployment.status === 'online'
+                      ? 'bg-emerald-400 animate-pulse'
+                      : deployment.status === 'building'
+                        ? 'bg-amber-300 animate-ping'
+                        : deployment.status === 'failed'
+                          ? 'bg-rose-400'
+                          : 'bg-slate-500'
+                  }`}
+                />
+                {deployment.status === 'online'
+                  ? 'LIVE'
+                  : deployment.status === 'building'
+                    ? 'BUILDING'
+                    : deployment.status.toUpperCase()}
+              </span>
+            </div>
+          </div>
+
+          {isFestive && (
+            <ChristmasLightsStrand
+              count={26}
+              compact
+              className="border-b border-amber-400/15 bg-[#040c08] pb-1.5"
+            />
+          )}
+
+          {/* Filter & Search Toolbar */}
+          <div
+            className={`flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between ${
+              isFestive ? 'border-amber-400/15 bg-[#06120c]/75' : 'border-red-950/70'
+            }`}
+          >
             <div className="flex items-center gap-2 flex-wrap">
               {(['all', 'info', 'success', 'warn', 'error'] as const).map((lvl) => (
                 <button
@@ -781,7 +919,9 @@ export function BotInspectorView({
                   onClick={() => setLogLevelFilter(lvl)}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors ${
                     logLevelFilter === lvl
-                      ? 'bg-red-600/25 text-red-300 border border-red-500/35'
+                      ? isFestive
+                        ? 'bg-emerald-700/40 text-amber-100 border border-amber-300/45'
+                        : 'bg-red-600/25 text-red-300 border border-red-500/35'
                       : 'text-slate-400 hover:text-slate-200 border border-transparent'
                   }`}
                 >
@@ -790,18 +930,41 @@ export function BotInspectorView({
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <input
                 type="text"
                 value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
                 placeholder="Search logs..."
-                className="rounded-md border border-red-950/90 bg-[#12070a] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-red-400 focus:outline-none"
+                className={`rounded-md border px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none ${
+                  isFestive
+                    ? 'border-amber-400/25 bg-[#040d08] focus:border-amber-300'
+                    : 'border-red-950/90 bg-[#12070a] focus:border-red-400'
+                }`}
               />
               <button
                 type="button"
+                onClick={() => setAutoScroll((v) => !v)}
+                className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  autoScroll
+                    ? isFestive
+                      ? 'border-emerald-400/45 bg-emerald-600/20 text-emerald-200'
+                      : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                    : isFestive
+                      ? 'border-amber-400/20 bg-[#040d08] text-slate-400 hover:text-slate-200'
+                      : 'border-red-950/90 bg-[#12070a] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {autoScroll ? 'Auto-scroll: On' : 'Auto-scroll: Off'}
+              </button>
+              <button
+                type="button"
                 onClick={() => void copyAllLogs()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-red-950/90 bg-[#12070a] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-red-500/40 hover:text-red-300 whitespace-nowrap shrink-0"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                  isFestive
+                    ? 'border-amber-400/25 bg-[#040d08] text-amber-100 hover:border-amber-300/60'
+                    : 'border-red-950/90 bg-[#12070a] text-slate-300 hover:border-red-500/40 hover:text-red-300'
+                }`}
               >
                 {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedLogs ? 'Copied' : 'Copy'}
@@ -809,44 +972,142 @@ export function BotInspectorView({
             </div>
           </div>
 
-          <div className="max-h-[460px] overflow-y-auto p-4 font-mono text-xs leading-6">
-            {filteredLogs.length === 0 ? (
-              <div className="py-10 text-center text-slate-500">No log lines match your filter.</div>
-            ) : (
-              filteredLogs.map((entry) => (
-                <div key={entry.id} className="flex items-start gap-3 border-b border-red-950/30 py-1">
-                  <span className="shrink-0 text-slate-500 tabular-nums">
-                    {formatTime(entry.timestamp)}
-                  </span>
-                  <span
-                    className={`w-16 shrink-0 uppercase ${
-                      entry.level === 'success'
-                        ? 'text-emerald-400'
-                        : entry.level === 'warn'
-                          ? 'text-amber-300'
-                          : entry.level === 'error'
-                            ? 'text-red-400 font-semibold'
-                            : 'text-rose-400'
-                    }`}
-                  >
-                    [{entry.stage}]
-                  </span>
-                  <span
-                    className={
-                      entry.level === 'error'
-                        ? 'text-red-300'
-                        : entry.level === 'warn'
-                          ? 'text-amber-200'
-                          : entry.level === 'success'
-                            ? 'text-emerald-200'
-                            : 'text-slate-200'
-                    }
-                  >
-                    {entry.message}
-                  </span>
-                </div>
-              ))
+          {/* Terminal Output Viewport */}
+          <div className={`relative rounded-b-xl overflow-hidden ${isFestive ? 'festive-terminal-viewport' : ''}`}>
+            {isFestive && (
+              <div
+                aria-hidden="true"
+                className="festive-terminal-snow pointer-events-none absolute inset-0 z-0 opacity-75"
+              />
             )}
+
+            <div
+              ref={logViewportRef}
+              className="relative z-10 max-h-[460px] overflow-y-auto p-4 font-mono text-xs leading-6"
+            >
+              {isFestive && (
+                <div className="mb-3 border-b border-amber-400/20 pb-2 text-[11px] text-amber-200/90">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      ═══ ✦ Lyrihost Holiday Console · Merry Christmas ✦ ═══
+                    </span>
+                    <span className="text-emerald-300/90 tabular-nums">
+                      2× Free Quota · {activeSeason.daysRemaining}d left
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {filteredLogs.length === 0 ? (
+                <div className="py-10 text-center text-slate-400">
+                  <p>No log lines match your filter.</p>
+                  {(logSearch || logLevelFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLogSearch('');
+                        setLogLevelFilter('all');
+                      }}
+                      className={`mt-2 text-xs underline ${
+                        isFestive ? 'text-amber-200 hover:text-amber-100' : 'text-red-300 hover:text-red-200'
+                      }`}
+                    >
+                      Clear log filter
+                    </button>
+                  )}
+                </div>
+              ) : (
+                filteredLogs.map((entry) => {
+                  const glyph = isFestive
+                    ? entry.level === 'success'
+                      ? '✦ '
+                      : entry.level === 'warn'
+                        ? '▲ '
+                        : entry.level === 'error'
+                          ? '✖ '
+                          : '❄ '
+                    : '';
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`flex items-start gap-3 border-b py-1 px-1 rounded-sm transition-colors ${
+                        isFestive
+                          ? 'border-emerald-950/55 hover:bg-emerald-950/35'
+                          : 'border-red-950/30 hover:bg-red-950/15'
+                      }`}
+                    >
+                      <span
+                        className={`shrink-0 tabular-nums ${
+                          isFestive ? 'text-amber-300/65' : 'text-slate-500'
+                        }`}
+                      >
+                        {formatTime(entry.timestamp)}
+                      </span>
+                      <span
+                        className={`shrink-0 uppercase ${isFestive ? 'w-20' : 'w-16'} ${
+                          entry.level === 'success'
+                            ? 'text-emerald-400'
+                            : entry.level === 'warn'
+                              ? 'text-amber-300'
+                              : entry.level === 'error'
+                                ? isFestive
+                                  ? 'text-rose-400 font-semibold'
+                                  : 'text-red-400 font-semibold'
+                                : isFestive
+                                  ? 'text-sky-200/85'
+                                  : 'text-rose-400'
+                        }`}
+                      >
+                        {glyph}[{entry.stage}]
+                      </span>
+                      <span
+                        className={`min-w-0 break-words ${
+                          entry.level === 'error'
+                            ? 'text-rose-200'
+                            : entry.level === 'warn'
+                              ? 'text-amber-100'
+                              : entry.level === 'success'
+                                ? 'text-emerald-100'
+                                : isFestive
+                                  ? 'text-emerald-50/95'
+                                  : 'text-slate-200'
+                        }`}
+                      >
+                        {entry.message}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+
+              {/* Live blinking terminal prompt */}
+              <div
+                className={`mt-3 flex items-center gap-2 pt-2 text-[11px] border-t ${
+                  isFestive
+                    ? 'border-amber-400/15 text-emerald-300/90'
+                    : 'border-red-950/40 text-slate-400'
+                }`}
+              >
+                <span className="shrink-0">
+                  {isFestive ? '❄ ' : ''}root@lyrihost:~/{deployment.id}$
+                </span>
+                <span className={isFestive ? 'text-amber-100/80' : 'text-slate-500'}>
+                  {deployment.status === 'online'
+                    ? 'streaming live stdout & telemetry…'
+                    : deployment.status === 'building'
+                      ? 'building & deploying container…'
+                      : 'ready — start or redeploy to stream output'}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-3.5 w-2 shrink-0 ${
+                    isFestive
+                      ? 'christmas-cursor bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.85)]'
+                      : 'animate-pulse bg-red-400'
+                  }`}
+                />
+              </div>
+            </div>
           </div>
         </section>
       )}
@@ -1068,14 +1329,14 @@ export function BotInspectorView({
                     <Link2 className="h-3.5 w-3.5 text-red-400" />
                     <span>
                       {networking?.railwayDomain
-                        ? `Railway Public URL (Internal Port ${networking?.internalPort ?? '—'})`
+                        ? `Google Cloud Public URL (Internal Port ${networking?.internalPort ?? '—'})`
                         : `Live Node App URL (Internal Port ${networking?.internalPort ?? '—'})`}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 font-mono text-[11px]">
                     {networking?.railwayDomain && (
                       <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
-                        Railway: {networking.railwayDomain}
+                        Google Cloud: {networking.railwayDomain}
                       </span>
                     )}
                     <span className="text-slate-400">
@@ -1084,7 +1345,7 @@ export function BotInspectorView({
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Edit the app link slug below to customize your live Railway URL, forwarding HTTP &amp; WebSocket traffic directly to your Node app.
+                  Edit the app link slug below to customize your live Google Cloud URL, forwarding HTTP &amp; WebSocket traffic directly to your Node app.
                 </p>
                 {networking?.pathAppUrl && (
                   <div className="flex flex-col gap-2 sm:flex-row">
@@ -1268,13 +1529,13 @@ export function BotInspectorView({
                     <span className="text-slate-200 font-medium">Custom Domain DNS:</span> Point a{' '}
                     <code className="font-mono text-rose-300">CNAME</code> record from your custom domain to{' '}
                     <code className="font-mono text-emerald-300">
-                      {networking?.railwayDomain || networking?.serverHost || 'your-service.up.railway.app'}
+                      {networking?.railwayDomain || networking?.serverHost || 'your-service.a.run.app'}
                     </code>
                     .
                   </div>
                   <div>
-                    <span className="text-slate-200 font-medium">Railway Domain Option:</span> You can also enter an extra{' '}
-                    <code className="font-mono text-emerald-300">*.up.railway.app</code> or custom domain added under Railway Service → Settings → Networking so TLS certificates issue automatically.
+                    <span className="text-slate-200 font-medium">Google Cloud Mapping:</span> Add your custom domain under{' '}
+                    <code className="font-mono text-emerald-300">Google Cloud Run → Domain Mappings</code> (or Cloud Load Balancer / Compute Engine) so managed TLS certificates issue automatically.
                   </div>
                 </div>
 

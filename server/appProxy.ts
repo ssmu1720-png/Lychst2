@@ -747,20 +747,25 @@ export async function verifyCustomDomainDns(
   const cnameMatch = Boolean(cleanServerHost && cnames.some((c) => c === cleanServerHost));
   const ipMatch =
     domainIps.length > 0 && serverIps.length > 0 && domainIps.some((ip) => serverIps.includes(ip));
+  const isGoogleCloudDomain =
+    (normalizedDomain.endsWith('.run.app') || normalizedDomain.endsWith('.appspot.com')) &&
+    domainIps.length > 0;
   const isRailwaySubdomain = normalizedDomain.endsWith('.up.railway.app') && domainIps.length > 0;
 
-  const verified = cnameMatch || ipMatch || isRailwaySubdomain;
+  const verified = cnameMatch || ipMatch || isGoogleCloudDomain || isRailwaySubdomain;
   const message = verified
     ? cnameMatch
       ? `Verified: CNAME points cleanly to ${cleanServerHost}.`
-      : isRailwaySubdomain && !ipMatch
-        ? `Verified: Railway domain resolves (${domainIps[0]}). Ensure ${normalizedDomain} is added under Railway Service → Settings → Networking.`
-        : `Verified: Domain IP (${domainIps[0]}) matches your server IP.`
+      : isGoogleCloudDomain && !ipMatch
+        ? `Verified: Google Cloud domain resolves (${domainIps[0]}). Ensure ${normalizedDomain} is mapped in Google Cloud Run → Domain Mappings or Load Balancer.`
+        : isRailwaySubdomain && !ipMatch
+          ? `Verified: PaaS domain resolves (${domainIps[0]}).`
+          : `Verified: Domain IP (${domainIps[0]}) matches your server IP.`
     : cnames.length > 0
-      ? `DNS resolves to ${cnames[0]} instead of ${cleanServerHost || 'your server host'}. Update your CNAME target and retry.`
+      ? `DNS resolves to ${cnames[0]} instead of ${cleanServerHost || 'your Google Cloud host'}. Update your CNAME target and retry.`
       : domainIps.length > 0 && serverIps.length > 0
         ? `DNS A record points to ${domainIps[0]}, expected ${serverIps[0]} (or CNAME ${cleanServerHost}).`
-        : `No matching CNAME/A record found yet for ${normalizedDomain}. Add CNAME → ${cleanServerHost || 'your server host'} and allow DNS propagation.`;
+        : `No matching CNAME/A record found yet for ${normalizedDomain}. Add CNAME → ${cleanServerHost || 'ghs.googlehosted.com'} (or map in Google Cloud Run Domain Mappings) and allow DNS propagation.`;
 
   return {
     verified,

@@ -15,6 +15,7 @@ import {
 } from './server/authRouter.ts';
 import { createBotsRouter } from './server/botsRouter.ts';
 import {
+  authorizeFreeDeployment,
   buildAuthUser,
   deleteDeploymentFromDb,
   detectEnvRailwayDomain,
@@ -25,13 +26,11 @@ import {
   getUserPreferences,
   isAdminEmail,
   listCustomBotTemplates,
-  renewDeploymentPlan,
   saveUserPreferences,
   setMeta,
-  spendCoinsForDeployment,
+  updateDeploymentPlanFree,
 } from './server/db.ts';
 import { createSupportRouter } from './server/supportRouter.ts';
-import { createWalletRouter } from './server/walletRouter.ts';
 import {
   buildEnvMap,
   pullRepository,
@@ -73,6 +72,7 @@ import {
   verifyCustomDomainDns,
 } from './server/appProxy.ts';
 import { TEMPLATE_BOTS } from './src/catalog/templateBots.ts';
+import { getFestiveSeasonInfo } from './src/lib/season.ts';
 import {
   buildEmptyTelemetryHistory,
   generateMonitorToken,
@@ -340,7 +340,7 @@ setInterval(() => {
             dep,
             'warn',
             'runtime',
-            'Hosting plan expired. Renew or upgrade plan in Coins / Deployments to restart.'
+            'Free 30-day deployment window ended. Delete and deploy a fresh instance or contact admin to extend.'
           );
           changed = true;
           continue;
@@ -1106,7 +1106,13 @@ async function startServer() {
     if (learnedPublicOrigin) {
       try {
         const learnedHost = normalizeHostname(new URL(learnedPublicOrigin).hostname);
-        if (learnedHost && learnedHost.endsWith('.up.railway.app')) {
+        if (
+          learnedHost &&
+          (learnedHost.endsWith('.run.app') ||
+            learnedHost.endsWith('.appspot.com') ||
+            learnedHost.endsWith('.up.railway.app') ||
+            !process.env.K_SERVICE)
+        ) {
           return { domain: learnedHost, source: 'detected' };
         }
       } catch {
@@ -1132,6 +1138,7 @@ async function startServer() {
     const railway = getEffectiveRailwayDomain();
     const envExternal =
       (railway.domain ? `https://${railway.domain}` : '') ||
+      process.env.CLOUD_RUN_SERVICE_URL?.trim() ||
       process.env.APP_URL?.trim() ||
       process.env.PUBLIC_URL?.trim() ||
       process.env.RENDER_EXTERNAL_URL?.trim() ||
@@ -1227,9 +1234,8 @@ async function startServer() {
     next();
   });
 
-  // Mount authentication, wallet, support, and admin routes
+  // Mount authentication, support, and admin routes
   app.use('/api/auth', createAuthRouter());
-  app.use('/api/wallet', createWalletRouter());
   app.use('/api/support', createSupportRouter((userId) => state.deployments.filter((d) => d.ownerUserId === userId)));
   app.use(
     '/api/admin',
@@ -1338,6 +1344,11 @@ async function startServer() {
     res.json([...TEMPLATE_BOTS, ...customTemplates]);
   });
 
+  // Server-authoritative seasonal status (Christmas bonus quota & free duration)
+  app.get('/api/season', (_req, res) => {
+    res.json(getFestiveSeasonInfo());
+  });
+
   // Real-time Server-Sent Events stream for live dashboard telemetry & logs
   app.get('/api/stream', (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
@@ -1420,7 +1431,7 @@ async function startServer() {
         const normalizedRailway = normalizeHostname(cleanedRailway);
         if (!normalizedRailway) {
           res.status(400).json({
-            error: 'Enter a valid Railway domain (for example: lyrihost-production.up.railway.app).',
+            error: 'Enter a valid Google Cloud or custom domain (for example: lyrihost-xxxx.a.run.app or app.yourdomain.com).',
           });
           return;
         }
@@ -1523,7 +1534,7 @@ async function startServer() {
     res.json(dep);
   });
 
-  // Create & deploy a scanned repository (enforces coin plan + per-user deployment limit + RAM tier)
+  // Create & deploy a scanned repository (enforces per-user deployment quota + RAM tier)
   app.post('/api/deployments', (req, res) => {
     const authUser = resolveAuthenticatedUser(req);
     if (!authUser) {
@@ -1653,17 +1664,15 @@ async function startServer() {
           : 'plan_15d');
 
     const botId = makeId('lyr');
-    let billingResult;
+    let allocation;
     try {
-      billingResult = spendCoinsForDeployment({
+      allocation = authorizeFreeDeployment({
         userId: authUser.id,
         planId: resolvedPlanId,
-        botId,
-        botName: settings.name.trim(),
       });
     } catch (err) {
-      res.status(402).json({
-        error: err instanceof Error ? err.message : 'Unable to authorize deployment coins.',
+      res.status(403).json({
+        error: err instanceof Error ? err.message : 'Unable to authorize deployment quota.',
       });
       return;
     }
@@ -1679,7 +1688,7 @@ async function startServer() {
 
     const numericId = state.nextNumericId++;
     const timestamp = nowIso();
-    const { plan, expiresAt } = billingResult;
+    const { plan, expiresAt } = allocation;
 
     const newDeployment: BotDeployment = {
       id: botId,
@@ -1900,7 +1909,7 @@ async function startServer() {
     });
   });
 
-  // Renew or upgrade an existing bot's hosting plan & RAM allocation
+  // Update an existing bot's resource tier & RAM allocation (free)
   app.post('/api/deployments/:id/renew', requireAuth, (req: AuthenticatedRequest, res) => {
     const dep = state.deployments.find((d) => d.id === req.params.id);
     if (!dep || !canManageDeployment(req, dep)) {
@@ -1911,19 +1920,17 @@ async function startServer() {
     const plan = getDeploymentPlan(planId || dep.planId || 'plan_15d');
 
     try {
-      const renewal = renewDeploymentPlan({
+      const updatedPlan = updateDeploymentPlanFree({
         userId: req.authUser!.id,
-        botId: dep.id,
         planId: plan.id,
         currentExpiresAt: dep.expiresAt ?? null,
-        botName: dep.name,
       });
 
-      dep.planId = renewal.plan.id;
-      dep.expiresAt = renewal.expiresAt;
-      dep.memoryLimitMb = renewal.plan.memoryLimitMb;
-      dep.settings.computeTier = renewal.plan.computeTier;
-      dep.settings.planId = renewal.plan.id;
+      dep.planId = updatedPlan.plan.id;
+      dep.expiresAt = updatedPlan.expiresAt;
+      dep.memoryLimitMb = updatedPlan.plan.memoryLimitMb;
+      dep.settings.computeTier = updatedPlan.plan.computeTier;
+      dep.settings.planId = updatedPlan.plan.id;
       if (!dep.ownerUserId) {
         dep.ownerUserId = req.authUser!.id;
         dep.ownerEmail = req.authUser!.email;
@@ -1933,7 +1940,7 @@ async function startServer() {
         dep,
         'success',
         'config',
-        `Plan updated to ${renewal.plan.name} (${renewal.plan.durationLabel} · ${renewal.plan.memoryLimitMb} MB RAM).`
+        `Resource tier updated to ${updatedPlan.plan.name} (${updatedPlan.plan.memoryLimitMb} MB RAM).`
       );
       const freshUser = getUserById(req.authUser!.id);
       res.json({
@@ -1941,8 +1948,8 @@ async function startServer() {
         user: freshUser ? buildAuthUser(freshUser) : undefined,
       });
     } catch (err) {
-      res.status(402).json({
-        error: err instanceof Error ? err.message : 'Unable to renew deployment plan.',
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to update resource tier.',
       });
     }
   });
@@ -2124,8 +2131,8 @@ async function startServer() {
       appendLog(dep, 'warn', 'runtime', 'Bot process stopped by operator.');
     } else if (action === 'start') {
       if (dep.expiresAt && Date.parse(dep.expiresAt) <= Date.now()) {
-        res.status(402).json({
-          error: 'This deployment plan has expired. Renew or upgrade it before starting.',
+        res.status(403).json({
+          error: 'This free 30-day deployment has expired. Delete it or contact admin to extend.',
         });
         return;
       }
@@ -2338,7 +2345,15 @@ async function startServer() {
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get('/{*splat}', (_req, res) => {
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API endpoint not found.' });
+        return;
+      }
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
@@ -2424,6 +2439,10 @@ async function startServer() {
     // Continuous 24/7 anti-sleep keepalive (every 30s): keeps PaaS ingress, host, and active bot HTTP servers warm
     const localKeepaliveUrl = `http://127.0.0.1:${PORT}/api/health`;
     const envExternal =
+      (process.env.GCP_PUBLIC_DOMAIN?.trim()
+        ? `https://${process.env.GCP_PUBLIC_DOMAIN.trim().replace(/^https?:\/\//i, '')}`
+        : '') ||
+      process.env.CLOUD_RUN_SERVICE_URL?.trim() ||
       process.env.APP_URL?.trim() ||
       process.env.PUBLIC_URL?.trim() ||
       process.env.RENDER_EXTERNAL_URL?.trim() ||

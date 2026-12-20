@@ -2,15 +2,12 @@ import { Router, type IRouter } from 'express';
 import { requireAdmin, requireAuth, type AuthenticatedRequest } from './authRouter.ts';
 import {
   adminUpdateUser,
-  createCoupon,
   createCustomBotTemplate,
-  deleteCoupon,
   deleteCustomBotTemplate,
   exportFullDatabaseSnapshot,
   getAdminAppDetails,
   listAllAdminUsers,
   listAllTickets,
-  listCoupons,
   listCustomBotTemplates,
   listEmailCampaigns,
   listVerifiedRecipientEmails,
@@ -18,7 +15,6 @@ import {
   nowIso,
   recordEmailCampaign,
   restoreFullDatabaseSnapshot,
-  toggleCouponActive,
   updateTicketReply,
   type FullDatabaseSnapshot,
 } from './db.ts';
@@ -54,17 +50,12 @@ export function createAdminRouter(
     try {
       const body = (req.body ?? {}) as {
         maxDeployments?: number;
-        grantCoinsDelta?: number;
-        grantReason?: string;
       };
 
       const updated = adminUpdateUser({
         targetUserId: req.params.id,
         maxDeployments:
           body.maxDeployments !== undefined ? Number(body.maxDeployments) : undefined,
-        grantCoinsDelta:
-          body.grantCoinsDelta !== undefined ? Number(body.grantCoinsDelta) : undefined,
-        grantReason: body.grantReason,
       });
       res.json({ user: updated });
     } catch (err) {
@@ -78,73 +69,6 @@ export function createAdminRouter(
     res.json({
       deployments: getDeployments(),
     });
-  });
-
-  router.get('/coupons', (_req: AuthenticatedRequest, res) => {
-    res.json({
-      coupons: listCoupons(),
-    });
-  });
-
-  router.post('/coupons', async (req: AuthenticatedRequest, res) => {
-    try {
-      const body = (req.body ?? {}) as {
-        code?: string;
-        coins?: number;
-        maxUses?: number;
-        targetEmail?: string;
-        expiresInDays?: number;
-        sendEmail?: boolean;
-      };
-
-      const coupon = createCoupon({
-        code: body.code,
-        coins: Number(body.coins),
-        maxUses: Number(body.maxUses || 1),
-        targetEmail: body.targetEmail || null,
-        expiresInDays: body.expiresInDays ? Number(body.expiresInDays) : null,
-        createdBy: req.authUser!.email,
-      });
-
-      let emailResult: { attempted: boolean; ok?: boolean; error?: string } = { attempted: false };
-      if (body.sendEmail && coupon.targetEmail) {
-        const sendRes = await sendBrandedNotificationEmail({
-          toEmail: coupon.targetEmail,
-          badge: 'LYRIHOST COUPON GIFT',
-          subject: `You received a ${coupon.coins} Coin Lyrihost Coupon`,
-          heading: 'Redeem Your Coin Coupon',
-          bodyText: `Administrator ${req.authUser!.email} has issued a coupon worth ${coupon.coins} Coins (${coupon.coins} KSH) to your account.\n\nVisit the Coins page in Lyrihost and enter the coupon code below to claim your balance.`,
-          highlightBox: {
-            label: 'COUPON CODE',
-            value: coupon.code,
-          },
-        });
-        emailResult = { attempted: true, ok: sendRes.ok, error: sendRes.error };
-      }
-
-      res.status(201).json({ coupon, emailResult });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Unable to create coupon.',
-      });
-    }
-  });
-
-  router.patch('/coupons/:code', (req: AuthenticatedRequest, res) => {
-    try {
-      const body = (req.body ?? {}) as { isActive?: boolean };
-      const coupon = toggleCouponActive(req.params.code, Boolean(body.isActive));
-      res.json({ coupon });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Unable to update coupon.',
-      });
-    }
-  });
-
-  router.delete('/coupons/:code', (req: AuthenticatedRequest, res) => {
-    deleteCoupon(req.params.code);
-    res.json({ deleted: true });
   });
 
   router.get('/tickets', (_req: AuthenticatedRequest, res) => {
@@ -205,7 +129,7 @@ export function createAdminRouter(
       badge: 'LYRIHOST MAIL DIAGNOSTIC',
       subject: 'Lyrihost Mail Delivery Verification',
       heading: 'Transactional Email Delivery Working',
-      bodyText: `This test message confirms your Lyrihost mail transport is delivering OTP and notification emails.\n\nActive provider: ${status.activeProvider}`,
+      bodyText: `This test message confirms your Lyrihost mail transport is delivering deployment and notification emails.\n\nActive provider: ${status.activeProvider}`,
     });
     if (!result.ok) {
       res.status(422).json({

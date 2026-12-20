@@ -88,9 +88,6 @@ export function PlatformSettingsView({
   const [promoEmailsOptIn, setPromoEmailsOptIn] = useState<boolean>(
     preferences.promoEmailsOptIn ?? currentUser.promoEmailsOptIn
   );
-  const [lowCoinAlertThreshold, setLowCoinAlertThreshold] = useState<number>(
-    preferences.lowCoinAlertThreshold ?? 10
-  );
   const [railwayDomain, setRailwayDomain] = useState<string>(
     preferences.railwayDomain ?? ''
   );
@@ -122,7 +119,6 @@ export function PlatformSettingsView({
           matrixIntensity,
           webhookSecret,
           promoEmailsOptIn,
-          lowCoinAlertThreshold,
           ...(currentUser.isAdmin ? { railwayDomain, platformWildcardDomain } : {}),
         }),
       });
@@ -165,7 +161,9 @@ export function PlatformSettingsView({
             <div className="text-xs font-semibold text-slate-100">Active Operator Session</div>
             <div className="mt-0.5 font-mono text-xs text-rose-300">{currentUser.email}</div>
             <div className="mt-1 text-[11px] text-slate-400">
-              {currentUser.isAdmin ? 'Root Administrator · Unlimited Coins' : `Balance: ${currentUser.coinBalance} Coins · Referral Code: ${currentUser.referralCode}`}
+              {currentUser.isAdmin
+                ? 'Root Administrator · Unlimited Deployments'
+                : `Quota: ${currentUser.activeDeploymentsCount}/${currentUser.maxDeployments} deployments`}
             </div>
           </div>
         </div>
@@ -378,7 +376,7 @@ export function PlatformSettingsView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 border-t border-red-950/70 pt-4 sm:grid-cols-2">
+        <div className="border-t border-red-950/70 pt-4">
           <div>
             <label className="block text-[11px] font-medium text-slate-300 mb-2">
               Matrix Backdrop Intensity
@@ -400,20 +398,6 @@ export function PlatformSettingsView({
               ))}
             </div>
           </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-300">
-              Low Coin Alert Threshold (Coins)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={10000}
-              value={lowCoinAlertThreshold}
-              onChange={(e) => setLowCoinAlertThreshold(Number(e.target.value || 0))}
-              className="mt-1.5 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-1.5 font-mono text-xs text-slate-100 tabular-nums focus:border-red-400 focus:outline-none"
-            />
-          </div>
         </div>
 
         <div className="space-y-3 border-t border-red-950/70 pt-4">
@@ -430,7 +414,7 @@ export function PlatformSettingsView({
                 Receive Lyrihost Promotional &amp; Update Emails
               </span>
               <span className="mt-0.5 block text-[11px] text-slate-400">
-                Allow Lyrihost announcements, coupon codes, and cluster update alerts to be delivered to {currentUser.email}.
+                Allow Lyrihost announcements and cluster update alerts to be delivered to {currentUser.email}.
               </span>
             </span>
           </label>
@@ -443,9 +427,9 @@ export function PlatformSettingsView({
               className="mt-0.5 h-4 w-4 accent-red-600"
             />
             <span className="text-xs text-slate-300">
-              <span className="font-medium text-slate-100">Deployment Crash &amp; Plan Expiry Alerts</span>
+              <span className="font-medium text-slate-100">Deployment Crash &amp; Status Alerts</span>
               <span className="mt-0.5 block text-[11px] text-slate-400">
-                Notify me when a running bot stops unexpectedly or its 15-day/30-day coin plan is about to expire.
+                Notify me when a running bot stops unexpectedly or encounters a deployment error.
               </span>
             </span>
           </label>
@@ -488,22 +472,22 @@ export function PlatformSettingsView({
                 <div className="flex items-center gap-2">
                   <Globe className="h-3.5 w-3.5 text-emerald-400" />
                   <span className="text-xs font-semibold text-slate-100">
-                    App Custom Domain / Railway Domain
+                    App Custom Domain / Google Cloud Domain
                   </span>
                 </div>
                 <span className="font-mono text-[10px] text-emerald-300">
-                  custom domain or *.up.railway.app
+                  custom domain or *.run.app
                 </span>
               </div>
               <input
                 type="text"
                 value={railwayDomain}
                 onChange={(e) => setRailwayDomain(e.target.value)}
-                placeholder="app.yourdomain.com or lyrihost-production.up.railway.app"
+                placeholder="app.yourdomain.com or lyrihost-abc123.a.run.app"
                 className="w-full rounded-md border border-red-950/80 bg-[#080305] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
               />
               <p className="text-[11px] text-slate-400">
-                Add your custom domain (or keep your auto-detected <code className="font-mono text-emerald-300">RAILWAY_PUBLIC_DOMAIN</code>) for the app here. All generated Node app links (<code className="font-mono text-rose-300">/app/&lt;slug&gt;/</code>), deployment emails, UptimeRobot monitors, and DNS CNAME targets use this domain.
+                Add your custom domain (or keep your auto-detected Google Cloud <code className="font-mono text-emerald-300">*.run.app</code> / <code className="font-mono text-emerald-300">GCP_PUBLIC_DOMAIN</code> host) for the app here. All generated Node app links (<code className="font-mono text-rose-300">/app/&lt;slug&gt;/</code>), deployment emails, UptimeRobot monitors, and DNS CNAME targets use this domain.
               </p>
             </div>
 
@@ -522,7 +506,7 @@ export function PlatformSettingsView({
                 className="w-full rounded-md border border-red-950/80 bg-[#080305] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
               />
               <p className="text-[11px] text-slate-400">
-                When configured alongside <code className="font-mono text-rose-300">*.yourdomain</code> on Railway, every Node app &amp; bot also gets a <code className="font-mono text-emerald-300">&lt;slug&gt;.yourdomain</code> subdomain in addition to its Railway <code className="font-mono text-slate-300">/app/&lt;slug&gt;/</code> link.
+                When configured alongside a wildcard DNS record (<code className="font-mono text-rose-300">*.yourdomain</code>) pointing to Google Cloud Load Balancer or Compute Engine, every Node app &amp; bot also gets a <code className="font-mono text-emerald-300">&lt;slug&gt;.yourdomain</code> subdomain in addition to its <code className="font-mono text-slate-300">/app/&lt;slug&gt;/</code> link.
               </p>
             </div>
           </div>

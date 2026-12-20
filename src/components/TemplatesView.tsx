@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
-  Coins,
   Cpu,
   ExternalLink,
   GitBranch,
@@ -18,6 +17,7 @@ import {
 } from 'lucide-react';
 import { TEMPLATE_BOTS, type TemplateBotSpec } from '../catalog/templateBots';
 import { TEMPLATE_BOT_IMAGES } from '../catalog/templateImages';
+import type { FestiveSeasonInfo } from '../lib/season';
 import {
   DEPLOY_REGIONS,
   DEPLOYMENT_PLANS,
@@ -34,20 +34,20 @@ import {
 interface TemplatesViewProps {
   authToken: string;
   currentUser: AuthUser;
+  season?: FestiveSeasonInfo;
   initialPlanId?: DeploymentPlanId;
   preferences: PlatformPreferences;
   onOpenCustomDeploy: () => void;
-  onOpenCoins: () => void;
   onDeployed: (deployment: BotDeployment) => void;
 }
 
 export function TemplatesView({
   authToken,
   currentUser,
+  season,
   initialPlanId = 'plan_15d',
   preferences,
   onOpenCustomDeploy,
-  onOpenCoins,
   onDeployed,
 }: TemplatesViewProps) {
   const [templates, setTemplates] = useState<TemplateBotSpec[]>(TEMPLATE_BOTS);
@@ -90,7 +90,6 @@ export function TemplatesView({
   }, [initialPlanId]);
 
   const selectedPlan = DEPLOYMENT_PLANS.find((p) => p.id === planId) ?? DEPLOYMENT_PLANS[0];
-  const hasEnoughCoins = currentUser.unlimitedCoins || currentUser.coinBalance >= selectedPlan.coinCost;
   const quotaReached =
     !currentUser.isAdmin && currentUser.activeDeploymentsCount >= currentUser.maxDeployments;
 
@@ -302,19 +301,20 @@ export function TemplatesView({
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-slate-200">
-                  Select Coin Hosting Plan &amp; RAM Tier (1 Coin = 1 KSH)
+                  Select Free Resource Tier &amp; RAM
                 </span>
                 <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                  {season?.active && (
+                    <span className="text-amber-200/90">
+                      Christmas bonus: 2 free (30d)
+                    </span>
+                  )}
                   <span className="text-slate-400">
                     Quota:{' '}
                     <span className="text-slate-200">
                       {currentUser.activeDeploymentsCount}/
                       {currentUser.isAdmin ? '∞' : currentUser.maxDeployments}
                     </span>
-                  </span>
-                  <span className="text-rose-300">
-                    Balance:{' '}
-                    {currentUser.unlimitedCoins ? 'Unlimited' : `${currentUser.coinBalance} Coins`}
                   </span>
                 </div>
               </div>
@@ -337,8 +337,8 @@ export function TemplatesView({
                         <span className="font-display text-base font-semibold text-slate-100">
                           {plan.name}
                         </span>
-                        <span className="font-mono text-xs font-semibold text-rose-300 tabular-nums">
-                          {plan.coinCost} Coins
+                        <span className="font-mono text-xs font-semibold text-emerald-400">
+                          Free
                         </span>
                       </div>
                       <div className="mt-1 flex items-center gap-2 font-mono text-[11px] text-emerald-400 tabular-nums">
@@ -353,23 +353,11 @@ export function TemplatesView({
                 })}
               </div>
 
-              {(!hasEnoughCoins || quotaReached) && (
+              {quotaReached && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
                   <span>
-                    {quotaReached
-                      ? `You reached your bot deployment limit (${currentUser.maxDeployments}). Contact admin via Support to raise your quota.`
-                      : `Insufficient coins for ${selectedPlan.name} (${selectedPlan.coinCost} Coins needed).`}
+                    You reached your bot deployment limit ({currentUser.maxDeployments}). Contact admin via Support to raise your quota.
                   </span>
-                  {!hasEnoughCoins && (
-                    <button
-                      type="button"
-                      onClick={onOpenCoins}
-                      className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500"
-                    >
-                      <Coins className="h-3 w-3" />
-                      Top Up on Coins Page
-                    </button>
-                  )}
                 </div>
               )}
             </div>
@@ -483,14 +471,14 @@ export function TemplatesView({
                     Custom Domain (Optional · Node.js / Bun)
                   </label>
                   <span className="font-mono text-[10px] text-slate-400">
-                    Leave empty for auto Railway link, or add/change anytime under Domains
+                    Leave empty for auto Google Cloud link, or add/change anytime under Domains
                   </span>
                 </div>
                 <input
                   type="text"
                   value={customDomain}
                   onChange={(e) => setCustomDomain(e.target.value)}
-                  placeholder="bot.yourdomain.com or extra-bot.up.railway.app"
+                  placeholder="bot.yourdomain.com or mybot.a.run.app"
                   className="w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
                 />
               </div>
@@ -509,20 +497,17 @@ export function TemplatesView({
                 <span>
                   Allocates{' '}
                   <span className="font-mono text-emerald-400">{selectedPlan.memoryLimitMb} MB RAM</span>{' '}
-                  ({selectedPlan.durationLabel}) ·{' '}
-                  {currentUser.unlimitedCoins ? 'Admin Free' : `${selectedPlan.coinCost} Coins`}
+                  ({selectedPlan.durationLabel}) · Free
                 </span>
               </div>
               <div className="flex items-center gap-2.5">
                 <button
                   type="submit"
-                  disabled={deploying}
+                  disabled={deploying || quotaReached}
                   className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <Rocket className="h-3.5 w-3.5" />
-                  {deploying
-                    ? 'Cloning & Launching...'
-                    : `Deploy (${currentUser.unlimitedCoins ? 'Unlimited' : `${selectedPlan.coinCost} Coins`})`}
+                  {deploying ? 'Cloning & Launching...' : `Deploy Bot (${selectedPlan.memoryLimitMb} MB RAM)`}
                 </button>
               </div>
             </div>

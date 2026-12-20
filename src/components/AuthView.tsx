@@ -1,80 +1,150 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  type User,
+} from 'firebase/auth';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Eye,
   EyeOff,
-  Gift,
-  KeyRound,
   Lock,
   Mail,
   RotateCw,
-  ShieldCheck,
 } from 'lucide-react';
+import christmasAuthBackdrop from '../assets/images/christmas_auth_backdrop_1797722401231.jpg';
+import { firebaseAuth, googleAuthProvider } from '../lib/firebase';
+import { getFestiveSeasonInfo, type FestiveSeasonInfo } from '../lib/season';
+import { ChristmasLightsStrand, HollyCornerSprig, SnowDriftBorder } from './FestiveDecorations';
+import { FestiveSnowCanvas } from './FestiveSnowCanvas';
 import { LyrihostLogo } from './LyrihostLogo';
 import { MatrixRainCanvas } from './MatrixRainCanvas';
-import type { AuthUser, DailyStreakReward } from '../types/lyrihost';
+import type { AuthUser } from '../types/lyrihost';
 
 interface AuthViewProps {
-  onAuthenticated: (token: string, user: AuthUser, streakReward?: DailyStreakReward | null) => void;
+  onAuthenticated: (token: string, user: AuthUser) => void;
+  season?: FestiveSeasonInfo;
 }
 
 type AuthTab = 'login' | 'signup';
-type AuthStep = 'credentials' | 'verify-otp';
-type OtpMode = 'signup' | 'login';
 
-export function AuthView({ onAuthenticated }: AuthViewProps) {
-  const [tab, setTab] = useState<AuthTab>(() => {
-    try {
-      const ref = new URLSearchParams(window.location.search).get('ref');
-      return ref ? 'signup' : 'login';
-    } catch {
-      return 'login';
-    }
-  });
-  const [step, setStep] = useState<AuthStep>('credentials');
-  const [otpMode, setOtpMode] = useState<OtpMode>('signup');
+function GoogleMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
+}
 
+function mapFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Invalid email or password.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Please log in instead.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before completing sign-in.';
+    case 'auth/popup-blocked':
+      return 'Sign-in popup was blocked by your browser. Please allow popups and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized in Firebase Authentication → Settings → Authorized domains.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).';
+    default:
+      return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+  }
+}
+
+export function AuthView({ onAuthenticated, season }: AuthViewProps) {
+  const activeSeason = season ?? getFestiveSeasonInfo();
+  const [tab, setTab] = useState<AuthTab>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [referralCode, setReferralCode] = useState(() => {
-    try {
-      return (new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
-    } catch {
-      return '';
-    }
-  });
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const [otp, setOtp] = useState('');
-  const [resendCooldown, setResendCooldown] = useState(0);
-
   const [submitting, setSubmitting] = useState(false);
-  const [resending, setResending] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [backdropFailed, setBackdropFailed] = useState(false);
 
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [resendCooldown]);
+  const exchangeFirebaseSession = async (fbUser: User, termsAccepted: boolean) => {
+    const idToken = await fbUser.getIdToken(true);
+    const resp = await fetch('/api/auth/firebase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idToken,
+        acceptedTerms: termsAccepted,
+      }),
+    });
+    const data = (await resp.json()) as {
+      token?: string;
+      user?: AuthUser;
+      error?: string;
+    };
+    if (!resp.ok || !data.token || !data.user) {
+      throw new Error(data.error || 'Unable to create Lyrihost session.');
+    }
+    onAuthenticated(data.token, data.user);
+  };
 
   const switchTab = (next: AuthTab) => {
     setTab(next);
-    setStep('credentials');
-    setOtpMode(next === 'signup' ? 'signup' : 'login');
     setError(null);
     setNotice(null);
-    setOtp('');
   };
 
-  const handleCredentialsSubmit = async (e: React.FormEvent) => {
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    setNotice(null);
+    setGoogleBusy(true);
+    try {
+      const cred = await signInWithPopup(firebaseAuth, googleAuthProvider);
+      await exchangeFirebaseSession(cred.user, true);
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
@@ -103,40 +173,16 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
       setSubmitting(true);
       try {
-        const resp = await fetch('/api/auth/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            password,
-            referralCode: referralCode.trim().toUpperCase() || undefined,
-            acceptedTerms: true,
-          }),
-        });
-        const data = (await resp.json()) as {
-          ok?: boolean;
-          email?: string;
-          message?: string;
-          error?: string;
-        };
-        if (!resp.ok) {
-          throw new Error(data.error || 'Could not initiate signup verification.');
-        }
-        setEmail(data.email || cleanEmail);
-        setOtp('');
-        setOtpMode('signup');
-        setResendCooldown(30);
-        setNotice(data.message || `Verification code sent to ${cleanEmail}.`);
-        setStep('verify-otp');
+        const cred = await createUserWithEmailAndPassword(firebaseAuth, cleanEmail, password);
+        await exchangeFirebaseSession(cred.user, true);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Signup failed.');
+        setError(mapFirebaseAuthError(err));
       } finally {
         setSubmitting(false);
       }
       return;
     }
 
-    // Login flow (sends 6-digit login security OTP)
     if (!password) {
       setError('Please enter your password.');
       return;
@@ -144,417 +190,365 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
     setSubmitting(true);
     try {
-      const resp = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password }),
-      });
-      const data = (await resp.json()) as {
-        ok?: boolean;
-        requiresOtp?: boolean;
-        token?: string;
-        user?: AuthUser;
-        streakReward?: DailyStreakReward | null;
-        needsVerification?: boolean;
-        email?: string;
-        message?: string;
-        error?: string;
-      };
-      if (resp.status === 403 && data.needsVerification) {
-        setEmail(data.email || cleanEmail);
-        setTab('signup');
-        setOtpMode('signup');
-        setStep('verify-otp');
-        setNotice('Complete your email OTP verification to activate your account.');
-        return;
-      }
-      if (!resp.ok) {
-        throw new Error(data.error || 'Invalid email or password.');
-      }
-      if (data.requiresOtp) {
-        setEmail(data.email || cleanEmail);
-        setOtp('');
-        setOtpMode('login');
-        setResendCooldown(30);
-        setNotice(data.message || `Login security OTP sent to ${cleanEmail}.`);
-        setStep('verify-otp');
-        return;
-      }
-      if (data.token && data.user) {
-        onAuthenticated(data.token, data.user, data.streakReward ?? null);
-      }
+      const cred = await signInWithEmailAndPassword(firebaseAuth, cleanEmail, password);
+      await exchangeFirebaseSession(cred.user, true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed.');
+      setError(mapFirebaseAuthError(err));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleForgotPassword = async () => {
     setError(null);
     setNotice(null);
-
-    const cleanOtp = otp.replace(/\D/g, '');
-    if (cleanOtp.length !== 6) {
-      setError('Please enter the 6-digit verification code from your email.');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setError('Enter your email address above first to receive a password reset link.');
       return;
     }
 
-    setSubmitting(true);
+    setResetBusy(true);
     try {
-      const endpoint =
-        otpMode === 'login' ? '/api/auth/verify-login-otp' : '/api/auth/verify-otp';
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), otp: cleanOtp }),
-      });
-      const data = (await resp.json()) as {
-        token?: string;
-        user?: AuthUser;
-        streakReward?: DailyStreakReward | null;
-        error?: string;
-      };
-      if (!resp.ok || !data.token || !data.user) {
-        throw new Error(data.error || 'OTP verification failed.');
-      }
-      onAuthenticated(data.token, data.user, data.streakReward ?? null);
+      await sendPasswordResetEmail(firebaseAuth, cleanEmail);
+      setNotice(`Password reset link sent to ${cleanEmail}. Check your inbox.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'OTP verification failed.');
+      setError(mapFirebaseAuthError(err));
     } finally {
-      setSubmitting(false);
+      setResetBusy(false);
     }
   };
 
-  const handleResendOtp = async () => {
-    if (resendCooldown > 0 || resending) return;
-    setError(null);
-    setNotice(null);
-    setResending(true);
-    try {
-      const endpoint =
-        otpMode === 'login' ? '/api/auth/resend-login-otp' : '/api/auth/resend-otp';
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
-      });
-      const data = (await resp.json()) as { ok?: boolean; message?: string; error?: string };
-      if (!resp.ok) {
-        throw new Error(data.error || 'Unable to resend verification code.');
-      }
-      setResendCooldown(30);
-      setNotice(data.message || `A fresh verification code was sent to ${email.trim().toLowerCase()}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to resend OTP.');
-    } finally {
-      setResending(false);
-    }
-  };
+  const isBusy = submitting || googleBusy || resetBusy;
+
+  const isFestive = activeSeason.active;
 
   return (
-    <div className="relative flex min-h-screen flex-col justify-center bg-[#080305] px-4 py-10 text-slate-200">
-      <MatrixRainCanvas intensity="subtle" hasAlert={false} />
+    <div
+      className={`relative flex min-h-screen flex-col justify-center overflow-x-clip px-4 py-12 text-slate-200 ${
+        isFestive ? 'theme-christmas' : 'bg-[#080305]'
+      }`}
+    >
+      {isFestive && !backdropFailed && (
+        <>
+          <img
+            src={christmasAuthBackdrop}
+            alt="Snowy evergreen pine forest framed with warm golden Christmas lights and ruby ornaments"
+            referrerPolicy="no-referrer"
+            onError={() => setBackdropFailed(true)}
+            className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-80"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_60%_55%_at_50%_50%,rgba(6,14,10,0.68)_0%,rgba(5,11,8,0.52)_55%,rgba(3,7,5,0.78)_100%)]"
+          />
+        </>
+      )}
+
+      {isFestive && <ChristmasLightsStrand className="fixed inset-x-0 top-0 z-20" count={22} />}
+
+      {isFestive ? (
+        <FestiveSnowCanvas intensity="full" />
+      ) : (
+        <MatrixRainCanvas intensity="subtle" hasAlert={false} />
+      )}
 
       <div className="relative z-10 mx-auto w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
-          <LyrihostLogo />
-          <p className="mt-2.5 text-xs text-slate-400">
-            Bot Hosting Console · Encrypted Session Access
-          </p>
+          <LyrihostLogo festive={isFestive} />
+          {isFestive ? (
+            <>
+              <p className="mt-3 font-display text-2xl font-semibold tracking-wide text-amber-100 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] sm:text-[26px]">
+                Merry Christmas &amp; Happy Hosting
+              </p>
+              <p className="mt-1.5 text-xs text-emerald-100/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.8)]">
+                Festive Bonus · {activeSeason.christmasMaxDeployments} Free Deployments ({activeSeason.freeDurationDays} Days)
+              </p>
+              <p className="mt-1 text-[11px] text-amber-200/95 tabular-nums drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
+                {activeSeason.daysRemaining} {activeSeason.daysRemaining === 1 ? 'day' : 'days'} left · Returns to {activeSeason.normalMaxDeployments} free deployment on Jan 6
+              </p>
+            </>
+          ) : (
+            <p className="mt-2.5 text-xs text-slate-400">
+              Bot Hosting Console · {activeSeason.normalMaxDeployments} Free Deployment ({activeSeason.freeDurationDays} Days)
+            </p>
+          )}
         </div>
 
-        <section className="atelier-panel relative rounded-lg border border-red-500/30 p-6 sm:p-7">
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 border-l border-t border-red-400/70"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute right-0 top-0 h-2.5 w-2.5 border-r border-t border-red-400/70"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-0 h-2.5 w-2.5 border-b border-l border-red-400/70"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r border-red-400/70"
-          />
-
-          {step === 'credentials' ? (
+        <section
+          className={`relative rounded-lg border p-6 sm:p-7 ${
+            isFestive
+              ? 'christmas-auth-card border-amber-400/35'
+              : 'atelier-panel border-red-500/30'
+          }`}
+        >
+          {isFestive ? (
             <>
-              {/* Tab Switcher */}
-              <div className="grid grid-cols-2 gap-1 rounded-md border border-red-950/90 bg-[#080305] p-1">
-                <button
-                  type="button"
-                  onClick={() => switchTab('login')}
-                  className={`rounded py-2 text-xs font-semibold transition-colors ${
-                    tab === 'login'
-                      ? 'border border-red-500/40 bg-red-600/20 text-red-200'
-                      : 'border border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Log In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab('signup')}
-                  className={`rounded py-2 text-xs font-semibold transition-colors ${
-                    tab === 'signup'
-                      ? 'border border-red-500/40 bg-red-600/20 text-red-200'
-                      : 'border border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Create Account
-                </button>
-              </div>
-
-              <div className="mt-5">
-                <h1 className="font-display text-2xl font-semibold text-slate-50">
-                  {tab === 'login' ? 'Operator Sign In' : 'Create Operator Account'}
-                </h1>
-                <p className="mt-1 text-xs text-slate-400">
-                  {tab === 'login'
-                    ? 'Enter your email and password. A 6-digit security OTP will be sent to your inbox to finish signing in.'
-                    : 'Enter your email and password. We will send a 6-digit OTP to verify your inbox.'}
-                </p>
-              </div>
-
-              <form onSubmit={handleCredentialsSubmit} className="mt-5 space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300">Email Address</label>
-                  <div className="relative mt-1.5">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-red-400" />
-                    <input
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="operator@domain.com"
-                      className="w-full rounded-md border border-red-950/90 bg-[#080305] py-2 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-300">Password</label>
-                  <div className="relative mt-1.5">
-                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-red-400" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={tab === 'signup' ? 'At least 6 characters' : 'Enter password'}
-                      className="w-full rounded-md border border-red-950/90 bg-[#080305] py-2 pl-9 pr-9 text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
-                    >
-                      {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                {tab === 'signup' && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300">Confirm Password</label>
-                      <div className="relative mt-1.5">
-                        <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-rose-400" />
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          autoComplete="new-password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Repeat password"
-                          className="w-full rounded-md border border-red-950/90 bg-[#080305] py-2 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="flex items-center justify-between text-xs font-medium text-slate-300">
-                        <span>Referral Code (optional)</span>
-                        <span className="font-mono text-[10px] text-emerald-400">+2 Coins to referrer</span>
-                      </label>
-                      <div className="relative mt-1.5">
-                        <Gift className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-rose-400" />
-                        <input
-                          type="text"
-                          value={referralCode}
-                          onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                          placeholder="e.g. LYR-XXXXXX"
-                          className="w-full rounded-md border border-red-950/90 bg-[#080305] py-2 pl-9 pr-3 font-mono text-xs uppercase text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="rounded-md border border-red-500/30 bg-[#0d0508] p-3">
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={acceptedTerms}
-                          onChange={(e) => setAcceptedTerms(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
-                        />
-                        <span className="text-[11px] leading-relaxed text-slate-300">
-                          <span className="font-semibold text-rose-200">
-                            Acceptable Use &amp; Anti-Bug-Bot Consent (Required):
-                          </span>{' '}
-                          I agree that I will <strong className="text-red-300">NOT</strong> deploy bug bots, WhatsApp crashers, DDoS/spam flooders, crypto miners, malware, or weird/harmful scripts on Lyrihost. Violations result in immediate bot termination and account suspension.
-                        </span>
-                      </label>
-                    </div>
-                  </>
-                )}
-
-                {error && (
-                  <div className="flex items-start gap-2 rounded-md border border-red-500/50 bg-red-500/15 p-3 text-xs text-red-200">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                {notice && (
-                  <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span>{notice}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-b from-red-600 to-red-700 px-4 py-2.5 text-xs font-semibold text-white shadow-[0_1px_12px_rgba(220,38,38,0.28)] transition-all hover:from-red-500 hover:to-red-600 disabled:opacity-60"
-                >
-                  {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
-                  {tab === 'login'
-                    ? submitting
-                      ? 'Sending Security OTP...'
-                      : 'Continue with Login OTP'
-                    : submitting
-                      ? 'Sending Email OTP...'
-                      : 'Send Verification OTP'}
-                </button>
-              </form>
+              <SnowDriftBorder />
+              <HollyCornerSprig position="top-left" />
+              <HollyCornerSprig position="top-right" />
             </>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  setStep('credentials');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs text-slate-400 transition-colors hover:text-slate-200"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {otpMode === 'login' ? 'Back to log in' : 'Back to sign up'}
-              </button>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 border-l border-t border-red-400/70"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-0 top-0 h-2.5 w-2.5 border-r border-t border-red-400/70"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0 left-0 h-2.5 w-2.5 border-b border-l border-red-400/70"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r border-red-400/70"
+              />
+            </>
+          )}
 
-              <div className="mt-4">
-                <h1 className="font-display text-2xl font-semibold text-slate-50">
-                  {otpMode === 'login' ? (
-                    <>
-                      Login Security <span className="italic font-medium text-red-400">OTP</span>
-                    </>
-                  ) : (
-                    <>
-                      Verify Your <span className="italic font-medium text-red-400">Email OTP</span>
-                    </>
-                  )}
-                </h1>
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  {otpMode === 'login'
-                    ? 'Enter the 6-digit security code sent to '
-                    : 'Enter the 6-digit verification code sent to '}
-                  <span className="font-mono text-rose-300">{email}</span>.
-                </p>
+          {/* Tab Switcher */}
+          <div
+            className={`grid grid-cols-2 gap-1 rounded-md border p-1 ${
+              isFestive
+                ? 'border-amber-400/25 bg-[#06120c]/90'
+                : 'border-red-950/90 bg-[#080305]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => switchTab('login')}
+              className={`rounded py-2 text-xs font-semibold transition-colors ${
+                tab === 'login'
+                  ? isFestive
+                    ? 'border border-amber-300/45 bg-emerald-700/45 text-amber-100'
+                    : 'border border-red-500/40 bg-red-600/20 text-red-200'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Log In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('signup')}
+              className={`rounded py-2 text-xs font-semibold transition-colors ${
+                tab === 'signup'
+                  ? isFestive
+                    ? 'border border-amber-300/45 bg-emerald-700/45 text-amber-100'
+                    : 'border border-red-500/40 bg-red-600/20 text-red-200'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <div className="mt-5">
+            <h1 className="font-display text-2xl font-semibold text-slate-50">
+              {tab === 'login'
+                ? isFestive
+                  ? 'Welcome Back'
+                  : 'Operator Sign In'
+                : isFestive
+                  ? 'Join for the Holidays'
+                  : 'Create Operator Account'}
+            </h1>
+            <p className={`mt-1 text-xs ${isFestive ? 'text-emerald-100/75' : 'text-slate-400'}`}>
+              {tab === 'login'
+                ? 'Sign in instantly with Google or your email and password.'
+                : isFestive
+                  ? `Claim ${activeSeason.christmasMaxDeployments} free 30-day bot deployments with Google or email.`
+                  : 'Create your free account with Google or an email and password.'}
+            </p>
+          </div>
+
+          {/* Primary Google Sign-In Button */}
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleGoogleSignIn()}
+            className={`mt-5 inline-flex w-full items-center justify-center gap-2.5 rounded-md border px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-sm transition-colors hover:bg-white disabled:opacity-60 ${
+              isFestive
+                ? 'border-amber-200/60 bg-amber-50'
+                : 'border-slate-300/25 bg-slate-100'
+            }`}
+          >
+            {googleBusy ? <RotateCw className="h-4 w-4 animate-spin text-slate-700" /> : <GoogleMark />}
+            {googleBusy ? 'Connecting Google...' : 'Continue with Google'}
+          </button>
+
+          <div className={`my-4 flex items-center gap-3 text-[11px] ${isFestive ? 'text-amber-100/60' : 'text-slate-500'}`}>
+            <span className={`h-px flex-1 ${isFestive ? 'bg-amber-400/25' : 'bg-red-950/80'}`} />
+            <span>or continue with email</span>
+            <span className={`h-px flex-1 ${isFestive ? 'bg-amber-400/25' : 'bg-red-950/80'}`} />
+          </div>
+
+          <form onSubmit={handleEmailSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-200">Email Address</label>
+              <div className="relative mt-1.5">
+                <Mail
+                  className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${
+                    isFestive ? 'text-amber-300/90' : 'text-red-400'
+                  }`}
+                />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="operator@domain.com"
+                  className={`w-full rounded-md border py-2 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none ${
+                    isFestive
+                      ? 'border-amber-400/25 bg-[#06120c]/90 focus:border-amber-300'
+                      : 'border-red-950/90 bg-[#080305] focus:border-red-400'
+                  }`}
+                />
               </div>
+            </div>
 
-              <form onSubmit={handleVerifyOtp} className="mt-5 space-y-4">
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-medium text-slate-200">Password</label>
+                {tab === 'login' && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleForgotPassword()}
+                    className={`text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                      isFestive
+                        ? 'text-amber-200 hover:text-amber-100'
+                        : 'text-rose-300 hover:text-rose-200'
+                    }`}
+                  >
+                    {resetBusy ? 'Sending reset...' : 'Forgot password?'}
+                  </button>
+                )}
+              </div>
+              <div className="relative mt-1.5">
+                <Lock
+                  className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${
+                    isFestive ? 'text-amber-300/90' : 'text-red-400'
+                  }`}
+                />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={tab === 'signup' ? 'At least 6 characters' : 'Enter password'}
+                  className={`w-full rounded-md border py-2 pl-9 pr-9 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none ${
+                    isFestive
+                      ? 'border-amber-400/25 bg-[#06120c]/90 focus:border-amber-300'
+                      : 'border-red-950/90 bg-[#080305] focus:border-red-400'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                >
+                  {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            {tab === 'signup' && (
+              <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300">
-                    {otpMode === 'login'
-                      ? '6-Digit Login Security Code'
-                      : '6-Digit Email Verification Code'}
-                  </label>
+                  <label className="block text-xs font-medium text-slate-200">Confirm Password</label>
                   <div className="relative mt-1.5">
-                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-red-400" />
+                    <Lock
+                      className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${
+                        isFestive ? 'text-amber-300/90' : 'text-rose-400'
+                      }`}
+                    />
                     <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
+                      type={showPassword ? 'text' : 'password'}
                       required
-                      autoFocus
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="000000"
-                      className="w-full rounded-md border border-red-900/90 bg-[#080305] py-2.5 pl-10 pr-4 font-mono text-lg font-semibold tracking-[0.35em] text-slate-100 tabular-nums placeholder:tracking-[0.25em] placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Repeat password"
+                      className={`w-full rounded-md border py-2 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none ${
+                        isFestive
+                          ? 'border-amber-400/25 bg-[#06120c]/90 focus:border-amber-300'
+                          : 'border-red-950/90 bg-[#080305] focus:border-red-400'
+                      }`}
                     />
                   </div>
                 </div>
 
-                {error && (
-                  <div className="flex items-start gap-2 rounded-md border border-red-500/50 bg-red-500/15 p-3 text-xs text-red-200">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                {notice && (
-                  <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span>{notice}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-b from-red-600 to-red-700 px-4 py-2.5 text-xs font-semibold text-white shadow-[0_1px_12px_rgba(220,38,38,0.28)] transition-all hover:from-red-500 hover:to-red-600 disabled:opacity-60"
+                <div
+                  className={`rounded-md border p-3 ${
+                    isFestive
+                      ? 'border-amber-400/25 bg-[#06140d]/85'
+                      : 'border-red-500/30 bg-[#0d0508]'
+                  }`}
                 >
-                  {submitting ? (
-                    <RotateCw className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                  )}
-                  {submitting
-                    ? 'Verifying OTP...'
-                    : otpMode === 'login'
-                      ? 'Verify Security OTP & Sign In'
-                      : 'Verify OTP & Create Account'}
-                </button>
-
-                <div className="flex items-center justify-between border-t border-red-950/70 pt-3 text-xs">
-                  <span className="text-slate-500">Did not receive the email?</span>
-                  <button
-                    type="button"
-                    disabled={resendCooldown > 0 || resending}
-                    onClick={handleResendOtp}
-                    className="font-medium text-red-300 transition-colors hover:text-red-200 disabled:cursor-not-allowed disabled:text-slate-500 tabular-nums"
-                  >
-                    {resending
-                      ? 'Sending...'
-                      : resendCooldown > 0
-                        ? `Resend in ${resendCooldown}s`
-                        : 'Resend OTP'}
-                  </button>
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
+                    />
+                    <span className="text-[11px] leading-relaxed text-slate-200">
+                      <span className="font-semibold text-rose-200">
+                        Acceptable Use &amp; Anti-Bug-Bot Consent (Required):
+                      </span>{' '}
+                      I agree that I will <strong className="text-red-300">NOT</strong> deploy bug bots, WhatsApp crashers, DDoS/spam flooders, crypto miners, malware, or harmful scripts on Lyrihost. Violations result in immediate bot termination and account suspension.
+                    </span>
+                  </label>
                 </div>
-              </form>
-            </>
-          )}
+              </>
+            )}
+
+            {error && (
+              <div className="flex items-start gap-2 rounded-md border border-red-500/50 bg-red-500/15 p-3 text-xs text-red-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {notice && (
+              <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span>{notice}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isBusy}
+              className={`inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-xs font-semibold text-white transition-all disabled:opacity-60 ${
+                isFestive
+                  ? 'border border-amber-300/35 bg-gradient-to-b from-red-600 to-red-800 shadow-[0_2px_18px_rgba(220,38,38,0.4)] hover:from-red-500 hover:to-red-700'
+                  : 'bg-gradient-to-b from-red-600 to-red-700 shadow-[0_1px_12px_rgba(220,38,38,0.28)] hover:from-red-500 hover:to-red-600'
+              }`}
+            >
+              {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
+              {tab === 'login'
+                ? submitting
+                  ? 'Signing In...'
+                  : 'Sign In with Email'
+                : submitting
+                  ? 'Creating Account...'
+                  : 'Create Free Account'}
+            </button>
+          </form>
         </section>
+
+        {isFestive && (
+          <p className="text-center text-[11px] tracking-wide text-amber-100/75 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
+            Season&apos;s Greetings from Lyrihost · Warm Holidays &amp; Smooth Uptime
+          </p>
+        )}
       </div>
     </div>
   );

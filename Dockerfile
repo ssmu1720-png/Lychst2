@@ -13,8 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Create Hugging Face Spaces compatible non-root user (uid 1000).
-# node base image already ships a "node" user with uid 1000, so remove it first.
+# Create non-root runtime user (uid 1000) compatible with Google Cloud Run & Compute Engine
 RUN userdel -r node && useradd -m -u 1000 user
 
 WORKDIR /app
@@ -30,19 +29,18 @@ COPY --chown=user:user . .
 # Build frontend production bundle into dist/
 RUN npm run build
 
-# Ensure runtime directories exist and are writable by uid 1000
-RUN mkdir -p /app/data/backups /app/bot_instances /app/workspace && \
-    chown -R user:user /app/data /app/bot_instances /app/workspace
+# Ensure runtime and optional Google Cloud volume mount directories exist and are writable by uid 1000
+RUN mkdir -p /app/data/backups /app/bot_instances /app/workspace /mnt/lyrihost && \
+    chown -R user:user /app/data /app/bot_instances /app/workspace /mnt/lyrihost
 
 USER user
 ENV HOME=/home/user
 ENV NODE_ENV=production
-ENV PORT=7860
+ENV PORT=8080
 
-EXPOSE 7860
-EXPOSE 8000
+EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD sh -c "curl -fsS http://127.0.0.1:${PORT:-7860}/api/health || exit 1"
+  CMD sh -c "curl -fsS http://127.0.0.1:${PORT:-8080}/api/health || exit 1"
 
 CMD ["node", "server.ts"]

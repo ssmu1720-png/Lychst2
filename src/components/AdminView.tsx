@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
-  Coins,
   Database,
   Download,
   Mail,
@@ -13,7 +12,6 @@ import {
   Search,
   Send,
   Shield,
-  Ticket,
   Trash2,
   Upload,
   Users,
@@ -24,7 +22,6 @@ import {
   type AdminUserSummary,
   type BotDeployment,
   type BotPlatform,
-  type CouponRecord,
   type EmailCampaign,
   type RuntimeEnvironment,
   type SupportTicket,
@@ -40,7 +37,7 @@ interface AdminViewProps {
   onBotAction: (botId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
 }
 
-type AdminTab = 'overview' | 'users' | 'coupons' | 'emails' | 'complaints' | 'bots' | 'templates';
+type AdminTab = 'overview' | 'users' | 'emails' | 'complaints' | 'bots' | 'templates';
 
 export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -51,7 +48,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
 
   const [details, setDetails] = useState<AdminAppDetails | null>(null);
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
-  const [coupons, setCoupons] = useState<CouponRecord[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
   const [emailStatus, setEmailStatus] = useState<{
@@ -72,7 +68,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
   // User search & per-row edit state
   const [userSearch, setUserSearch] = useState('');
   const [limitEdits, setLimitEdits] = useState<Record<string, string>>({});
-  const [coinGrants, setCoinGrants] = useState<Record<string, string>>({});
 
   // Custom bot template form state
   const [tplName, setTplName] = useState('');
@@ -89,15 +84,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
   const [tplDescription, setTplDescription] = useState('');
   const [tplEnvKeys, setTplEnvKeys] = useState('SESSION_ID, PREFIX, OWNER_NUMBER');
   const [creatingTemplate, setCreatingTemplate] = useState(false);
-
-  // Coupon form state
-  const [couponCode, setCouponCode] = useState('');
-  const [couponCoins, setCouponCoins] = useState('25');
-  const [couponMaxUses, setCouponMaxUses] = useState('1');
-  const [couponTargetEmail, setCouponTargetEmail] = useState('');
-  const [couponExpiryDays, setCouponExpiryDays] = useState('14');
-  const [couponSendEmail, setCouponSendEmail] = useState(false);
-  const [creatingCoupon, setCreatingCoupon] = useState(false);
 
   // Email Broadcast form state
   const [emailScope, setEmailScope] = useState<'all' | 'promo_opted_in' | 'custom'>(
@@ -122,10 +108,9 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
   const loadAllAdmin = useCallback(async () => {
     setLoading(true);
     try {
-      const [ovRes, usrRes, cpnRes, tktRes, emlRes, emlStatusRes, depRes, tplRes] = await Promise.all([
+      const [ovRes, usrRes, tktRes, emlRes, emlStatusRes, depRes, tplRes] = await Promise.all([
         fetch('/api/admin/overview', { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch('/api/admin/users', { headers: { Authorization: `Bearer ${authToken}` } }),
-        fetch('/api/admin/coupons', { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch('/api/admin/tickets', { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch('/api/admin/emails', { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch('/api/admin/email-status', { headers: { Authorization: `Bearer ${authToken}` } }),
@@ -143,10 +128,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
         const limits: Record<string, string> = {};
         for (const u of d.users) limits[u.id] = String(u.maxDeployments);
         setLimitEdits(limits);
-      }
-      if (cpnRes.ok) {
-        const d = (await cpnRes.json()) as { coupons: CouponRecord[] };
-        setCoupons(d.coupons);
       }
       if (tktRes.ok) {
         const d = (await tktRes.json()) as { tickets: SupportTicket[] };
@@ -180,7 +161,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
   const handleUpdateUser = async (userId: string) => {
     setFeedback(null);
     const maxDeployments = Number(limitEdits[userId]);
-    const grantCoinsDelta = Number(coinGrants[userId] || 0);
 
     try {
       const resp = await fetch(`/api/admin/users/${userId}`, {
@@ -188,16 +168,14 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
         headers,
         body: JSON.stringify({
           maxDeployments: Number.isFinite(maxDeployments) ? maxDeployments : undefined,
-          grantCoinsDelta: Number.isFinite(grantCoinsDelta) ? grantCoinsDelta : 0,
         }),
       });
       const data = (await resp.json()) as { user?: AdminUserSummary; error?: string };
       if (!resp.ok || !data.user) throw new Error(data.error || 'Failed to update user.');
       setUsers((prev) => prev.map((u) => (u.id === userId ? data.user! : u)));
-      setCoinGrants((prev) => ({ ...prev, [userId]: '' }));
       setFeedback({
         type: 'success',
-        text: `Updated limits/balance for ${data.user.email}.`,
+        text: `Updated deployment limit for ${data.user.email}.`,
       });
       void loadAllAdmin();
     } catch (err) {
@@ -205,73 +183,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
         type: 'error',
         text: err instanceof Error ? err.message : 'Unable to update user.',
       });
-    }
-  };
-
-  const handleCreateCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    setCreatingCoupon(true);
-    try {
-      const resp = await fetch('/api/admin/coupons', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          code: couponCode.trim() || undefined,
-          coins: Number(couponCoins),
-          maxUses: Number(couponMaxUses || 1),
-          targetEmail: couponTargetEmail.trim() || undefined,
-          expiresInDays: Number(couponExpiryDays || 0) || undefined,
-          sendEmail: couponSendEmail,
-        }),
-      });
-      const data = (await resp.json()) as {
-        coupon?: CouponRecord;
-        emailResult?: { attempted: boolean; ok?: boolean; error?: string };
-        error?: string;
-      };
-      if (!resp.ok || !data.coupon) throw new Error(data.error || 'Coupon creation failed.');
-
-      setCoupons((prev) => [data.coupon!, ...prev]);
-      setCouponCode('');
-      setCouponTargetEmail('');
-      let msg = `Created coupon ${data.coupon.code} worth ${data.coupon.coins} Coins.`;
-      if (data.emailResult?.attempted) {
-        msg += data.emailResult.ok
-          ? ' Coupon emailed to recipient.'
-          : ` Email notice: ${data.emailResult.error}`;
-      }
-      setFeedback({ type: 'success', text: msg });
-      void loadAllAdmin();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to create coupon.',
-      });
-    } finally {
-      setCreatingCoupon(false);
-    }
-  };
-
-  const handleToggleCoupon = async (code: string, isActive: boolean) => {
-    const resp = await fetch(`/api/admin/coupons/${encodeURIComponent(code)}`, {
-      method: 'PATCH',
-      headers,
-      body: JSON.stringify({ isActive }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { coupon: CouponRecord };
-      setCoupons((prev) => prev.map((c) => (c.code === code ? data.coupon : c)));
-    }
-  };
-
-  const handleDeleteCoupon = async (code: string) => {
-    const resp = await fetch(`/api/admin/coupons/${encodeURIComponent(code)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (resp.ok) {
-      setCoupons((prev) => prev.filter((c) => c.code !== code));
     }
   };
 
@@ -434,14 +345,12 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
               <span>Root Administrator Console</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono text-rose-300">{ADMIN_EMAIL}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-emerald-400">Unlimited Coins</span>
             </div>
             <h1 className="mt-1 font-display text-3xl font-semibold text-slate-50">
               Lyrihost <span className="italic font-medium text-red-400">Administration</span>
             </h1>
             <p className="mt-1 text-xs text-slate-400">
-              Manage operator deployment quotas, issue coin grants and coupons, broadcast promotional &amp; update emails via Resend, inspect bots, and answer user complaints.
+              Manage operator deployment quotas, broadcast announcement emails, inspect bots, publish templates, and answer user complaints.
             </p>
           </div>
 
@@ -461,8 +370,7 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
             [
               { id: 'overview', label: 'App Details' },
               { id: 'users', label: `Users (${users.length})` },
-              { id: 'coupons', label: `Coupons (${coupons.length})` },
-              { id: 'emails', label: 'Promo Emails' },
+              { id: 'emails', label: 'Announcements' },
               {
                 id: 'complaints',
                 label: `Complaints (${tickets.filter((t) => t.status !== 'resolved').length})`,
@@ -525,12 +433,12 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
             </div>
 
             <div className="atelier-panel rounded-lg border border-red-950/90 p-4">
-              <div className="text-[11px] text-slate-400">Total KSH Purchased</div>
+              <div className="text-[11px] text-slate-400">Email Broadcasts</div>
               <div className="mt-1 font-mono text-2xl font-semibold text-rose-300 tabular-nums">
-                {details.totalKshPurchased} KSH
+                {details.emailsSentTotal}
               </div>
               <div className="font-mono text-[10px] text-slate-500">
-                {details.totalPurchasesCount} purchases · {details.totalCoinsInCirculation} user coins
+                announcements delivered
               </div>
             </div>
 
@@ -540,7 +448,7 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                 {details.openTicketsCount}
               </div>
               <div className="font-mono text-[10px] text-slate-500">
-                {details.emailsSentTotal} promo emails sent
+                awaiting admin reply
               </div>
             </div>
           </div>
@@ -573,19 +481,17 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                 <dd className="mt-0.5 text-slate-200">{details.uptimeSeconds} seconds</dd>
               </div>
               <div>
-                <dt className="text-slate-500">Successful Referrals</dt>
-                <dd className="mt-0.5 text-emerald-400">
-                  {details.totalReferrals} ({details.totalReferrals * 2} Coins awarded)
-                </dd>
+                <dt className="text-slate-500">Total Deployments</dt>
+                <dd className="mt-0.5 text-emerald-400">{details.totalDeployments}</dd>
               </div>
               <div>
-                <dt className="text-slate-500">Active Coupons</dt>
-                <dd className="mt-0.5 text-slate-200">{details.activeCouponsCount}</dd>
+                <dt className="text-slate-500">Registered Users</dt>
+                <dd className="mt-0.5 text-slate-200">{details.totalUsers}</dd>
               </div>
             </dl>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-red-950/70 pt-4">
               <div className="text-[11px] text-slate-400">
-                Export or restore all users, coin balances, transactions, tickets, templates, and deployment configs.
+                Export or restore all users, tickets, templates, and deployment configs.
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -706,11 +612,8 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
               <thead>
                 <tr className="border-b border-red-950/70 text-[11px] font-medium text-slate-400">
                   <th className="py-2 pr-3">Operator Email</th>
-                  <th className="px-3 py-2 text-right">Coins</th>
                   <th className="px-3 py-2 text-right">Bots</th>
-                  <th className="px-3 py-2 text-right">Streak / Refs</th>
                   <th className="px-3 py-2">Max Deployments</th>
-                  <th className="px-3 py-2">Grant Coins (+/-)</th>
                   <th className="py-2 pl-3 text-right">Apply</th>
                 </tr>
               </thead>
@@ -720,17 +623,11 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                     <td className="py-2.5 pr-3">
                       <div className="font-mono text-slate-100">{u.email}</div>
                       <div className="text-[10px] text-slate-500">
-                        {u.isAdmin ? 'Admin' : 'Operator'} · Code {u.referralCode}
+                        {u.isAdmin ? 'Admin' : 'Operator'} · {u.verified ? 'Verified' : 'Unverified'}
                       </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-rose-300 tabular-nums">
-                      {u.unlimitedCoins ? 'Unlimited' : `${u.coinBalance}`}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-slate-200 tabular-nums">
                       {u.deploymentCount}/{u.isAdmin ? '∞' : u.maxDeployments}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[11px] text-slate-400 tabular-nums">
-                      D{u.streakCount} · {u.referralCount} refs
                     </td>
                     <td className="px-3 py-2.5">
                       <input
@@ -743,18 +640,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                           setLimitEdits((prev) => ({ ...prev, [u.id]: e.target.value }))
                         }
                         className="w-20 rounded border border-red-950/90 bg-[#080305] px-2 py-1 font-mono text-xs text-slate-100 tabular-nums disabled:opacity-50"
-                      />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <input
-                        type="number"
-                        disabled={u.isAdmin}
-                        placeholder="+/- coins"
-                        value={coinGrants[u.id] ?? ''}
-                        onChange={(e) =>
-                          setCoinGrants((prev) => ({ ...prev, [u.id]: e.target.value }))
-                        }
-                        className="w-24 rounded border border-red-950/90 bg-[#080305] px-2 py-1 font-mono text-xs text-slate-100 tabular-nums placeholder:text-slate-600 disabled:opacity-50"
                       />
                     </td>
                     <td className="py-2.5 pl-3 text-right">
@@ -771,152 +656,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                 ))}
               </tbody>
             </table>
-          </div>
-        </section>
-      )}
-
-      {/* TAB 3: COUPONS */}
-      {tab === 'coupons' && (
-        <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="atelier-panel rounded-lg border border-red-950/90 p-5 space-y-4 lg:col-span-5">
-            <div className="flex items-center gap-2 border-b border-red-950/70 pb-3">
-              <Ticket className="h-4 w-4 text-red-400" />
-              <h2 className="font-display text-xl font-semibold text-slate-50">Create Coupon</h2>
-            </div>
-
-            <form onSubmit={handleCreateCoupon} className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-300">
-                  Coupon Code (leave blank to auto-generate)
-                </label>
-                <input
-                  type="text"
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                  placeholder="LYRI-PROMO50"
-                  className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 font-mono text-xs uppercase text-slate-100 placeholder:text-slate-600"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-300">Coins</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={couponCoins}
-                    onChange={(e) => setCouponCoins(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-2.5 py-2 font-mono text-xs text-slate-100 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-300">Max Uses</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={couponMaxUses}
-                    onChange={(e) => setCouponMaxUses(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-2.5 py-2 font-mono text-xs text-slate-100 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-300">Days Valid</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={couponExpiryDays}
-                    onChange={(e) => setCouponExpiryDays(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-2.5 py-2 font-mono text-xs text-slate-100 tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-300">
-                  Assign to Specific User Email (optional)
-                </label>
-                <input
-                  type="email"
-                  value={couponTargetEmail}
-                  onChange={(e) => setCouponTargetEmail(e.target.value)}
-                  placeholder="Any verified user if left empty"
-                  className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600"
-                />
-              </div>
-
-              {couponTargetEmail.trim() && (
-                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={couponSendEmail}
-                    onChange={(e) => setCouponSendEmail(e.target.checked)}
-                    className="h-4 w-4 accent-red-600"
-                  />
-                  Email this coupon directly to {couponTargetEmail.trim()}
-                </label>
-              )}
-
-              <button
-                type="submit"
-                disabled={creatingCoupon}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-gradient-to-b from-red-600 to-red-700 px-4 py-2 text-xs font-semibold text-white hover:from-red-500 hover:to-red-600 disabled:opacity-60"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {creatingCoupon ? 'Creating Coupon...' : 'Create & Issue Coupon'}
-              </button>
-            </form>
-          </div>
-
-          <div className="atelier-panel rounded-lg border border-red-950/90 p-5 space-y-3 lg:col-span-7">
-            <h2 className="font-display text-xl font-semibold text-slate-50 border-b border-red-950/70 pb-3">
-              Issued Coupons
-            </h2>
-            {coupons.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500">No coupons issued yet.</div>
-            ) : (
-              <div className="space-y-2 max-h-96 overflow-y-auto">
-                {coupons.map((c) => (
-                  <div
-                    key={c.code}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-red-950/80 bg-[#080305] px-3.5 py-2.5 text-xs"
-                  >
-                    <div>
-                      <div className="font-mono font-semibold text-rose-300">
-                        {c.code}{' '}
-                        <span className="text-emerald-400">· +{c.coins} Coins</span>
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        Uses: {c.usesCount}/{c.maxUses} ·{' '}
-                        {c.targetEmail ? `Assigned: ${c.targetEmail}` : 'Open to any user'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleCoupon(c.code, !c.isActive)}
-                        className={`rounded border px-2 py-1 text-[10px] font-medium ${
-                          c.isActive
-                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                            : 'border-slate-700 bg-slate-800/40 text-slate-400'
-                        }`}
-                      >
-                        {c.isActive ? 'Active' : 'Disabled'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteCoupon(c.code)}
-                        aria-label={`Delete coupon ${c.code}`}
-                        className="rounded border border-red-500/35 bg-red-500/10 p-1 text-red-300 hover:bg-red-500/20"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </section>
       )}
@@ -1054,7 +793,7 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                     required
                     value={emailSubject}
                     onChange={(e) => setEmailSubject(e.target.value)}
-                    placeholder="Lyrihost Promo: Bonus Coins & High-RAM Bots"
+                    placeholder="Lyrihost Update: High-RAM Bots & New Features"
                     className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100"
                   />
                 </div>
@@ -1066,7 +805,7 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                     type="text"
                     value={emailHeading}
                     onChange={(e) => setEmailHeading(e.target.value)}
-                    placeholder="New Unlimited RAM Tier Live"
+                    placeholder="New High-RAM Tier Live"
                     className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100"
                   />
                 </div>
@@ -1081,7 +820,7 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                   required
                   value={emailBody}
                   onChange={(e) => setEmailBody(e.target.value)}
-                  placeholder="Write your promotional announcement, coupon code, or platform update..."
+                  placeholder="Write your announcement or platform update..."
                   className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100"
                 />
               </div>
@@ -1220,7 +959,6 @@ export function AdminView({ authToken, onSelectBot, onBotAction }: AdminViewProp
                         onClick={() => void handleReplyTicket(t.id)}
                         className="inline-flex items-center gap-1.5 rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
                       >
-                        <Coins className="hidden h-3 w-3" />
                         Save Response
                       </button>
                     </div>

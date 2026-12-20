@@ -29,6 +29,7 @@ import {
   type SupportTicketStatus,
 } from '../types/lyrihost';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { NORMAL_MAX_DEPLOYMENTS } from './season';
 
 export interface CloudUserProfileDoc {
   uid: string;
@@ -160,7 +161,9 @@ export async function syncUserProfileToFirestore(
       role: isRootAdmin ? ('admin' as const) : ('user' as const),
       coinBalance: isRootAdmin ? Math.max(0, Math.floor(appUser.coinBalance || 0)) : 0,
       unlimitedCoins: isRootAdmin,
-      maxDeployments: isRootAdmin ? Math.min(10000, Math.max(5, Math.floor(appUser.maxDeployments || 100))) : 5,
+      maxDeployments: isRootAdmin
+        ? Math.min(10000, Math.max(NORMAL_MAX_DEPLOYMENTS, Math.floor(appUser.maxDeployments || 100)))
+        : NORMAL_MAX_DEPLOYMENTS,
       referralCode,
       acceptedTerms: true,
       defaultRegion,

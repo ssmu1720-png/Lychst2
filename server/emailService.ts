@@ -308,6 +308,8 @@ export async function getEmailTransportStatus(): Promise<EmailTransportStatus> {
   const brevoKey = getBrevoApiKey();
   const smtp = getSmtpConfig();
   const railwayDomain =
+    process.env.GCP_PUBLIC_DOMAIN?.trim() ||
+    process.env.CLOUD_RUN_SERVICE_URL?.trim() ||
     process.env.RAILWAY_PUBLIC_DOMAIN?.trim() ||
     process.env.RAILWAY_STATIC_URL?.trim() ||
     null;
@@ -319,7 +321,7 @@ export async function getEmailTransportStatus(): Promise<EmailTransportStatus> {
     const resolved = await resolveResendFromAddress();
     verifiedDomains = resolved.verifiedDomains;
     if (resolved.ignoredUnverifiedFrom) {
-      ignoredWarning = `Ignored unverified sender "${resolved.ignoredUnverifiedFrom}" (shared PaaS/Railway domains cannot be DNS-verified on Resend).`;
+      ignoredWarning = `Ignored unverified sender "${resolved.ignoredUnverifiedFrom}" (shared Google Cloud *.run.app / PaaS domains cannot be DNS-verified on Resend).`;
     }
   }
 
@@ -352,17 +354,17 @@ export async function getEmailTransportStatus(): Promise<EmailTransportStatus> {
     guidance = `Verified Resend domain active (${verifiedDomains[0]}). Ready for all recipients.`;
   } else if (activeProvider === 'brevo') {
     guidance =
-      'Brevo HTTPS API active. Works on Railway over port 443 without owning a custom domain.';
+      'Brevo HTTPS API active. Works on Google Cloud Run & Compute Engine over port 443 without owning a custom domain.';
   } else if (activeProvider === 'smtp') {
-    guidance = `SMTP transport configured (${smtp?.host}:${smtp?.port}). Note: if Railway trial blocks outbound SMTP ports, ensure an active HTTPS mail API.`;
+    guidance = `SMTP transport configured (${smtp?.host}:${smtp?.port}). Note: Google Cloud Run/GCE restrict outbound SMTP ports by default—ensure an active HTTPS mail API if blocked.`;
   } else if (activeProvider === 'brevo-disabled') {
     guidance = brevoWarning!;
   } else if (activeProvider === 'resend-sandbox') {
     guidance =
-      'Resend is in Sandbox mode (onboarding@resend.dev), which only delivers to your own Resend account email. Railway *.up.railway.app domains cannot be verified on Resend — either add an active BREVO_API_KEY, configure Gmail SMTP (SMTP_USER + SMTP_PASS App Password), or verify a custom domain at resend.com/domains.';
+      'Resend is in Sandbox mode (onboarding@resend.dev), which only delivers to your own Resend account email. Shared Google Cloud *.run.app domains cannot be verified on Resend — either add an active BREVO_API_KEY, configure SMTP relay, or verify a custom domain at resend.com/domains.';
   } else {
     guidance =
-      'No email provider configured. Set RESEND_API_KEY (with verified custom domain), an active BREVO_API_KEY + BREVO_FROM_EMAIL (domain-free HTTPS API for Railway), or SMTP_USER + SMTP_PASS.';
+      'No email provider configured. Set RESEND_API_KEY (with verified custom domain), an active BREVO_API_KEY + BREVO_FROM_EMAIL (domain-free HTTPS API for Google Cloud), or SMTP_USER + SMTP_PASS.';
   }
 
   return {
@@ -697,7 +699,7 @@ export async function sendRawResendEmail(params: {
 
   if (!resendKey && !brevoKey && !smtp) {
     throw new Error(
-      'No email transport is configured. Set RESEND_API_KEY (with a verified custom domain), BREVO_API_KEY + BREVO_FROM_EMAIL (free HTTPS API for Railway with no domain required), or SMTP_USER + SMTP_PASS.'
+      'No email transport is configured. Set RESEND_API_KEY (with a verified custom domain), BREVO_API_KEY + BREVO_FROM_EMAIL (free HTTPS API for Google Cloud with no domain required), or SMTP_USER + SMTP_PASS.'
     );
   }
 
@@ -717,7 +719,7 @@ export async function sendRawResendEmail(params: {
       if (!brevoKey && !smtp) {
         if (resendErr.isSandboxOrDomain) {
           throw new Error(
-            `${resendErr.message} (Tip for Railway: *.up.railway.app domains cannot be verified in Resend. Fix by setting BREVO_API_KEY + BREVO_FROM_EMAIL, or Gmail SMTP_USER + SMTP_PASS App Password, or verifying your own domain at resend.com/domains.)`
+            `${resendErr.message} (Tip for Google Cloud: *.run.app domains cannot be verified in Resend. Fix by setting BREVO_API_KEY + BREVO_FROM_EMAIL, or verifying your own domain at resend.com/domains.)`
           );
         }
         throw resendErr;
@@ -759,7 +761,7 @@ export async function sendRawResendEmail(params: {
       const e = err as Error & { isSandboxOrDomain?: boolean };
       if (e.isSandboxOrDomain) {
         throw new Error(
-          `${e.message} (Tip for Railway: *.up.railway.app domains cannot be verified in Resend. Set BREVO_API_KEY + BREVO_FROM_EMAIL or verify a custom domain at resend.com/domains.)`
+          `${e.message} (Tip for Google Cloud: *.run.app domains cannot be verified in Resend. Set BREVO_API_KEY + BREVO_FROM_EMAIL or verify a custom domain at resend.com/domains.)`
         );
       }
       throw e;
@@ -767,72 +769,6 @@ export async function sendRawResendEmail(params: {
   }
 
   throw resendErr || new Error('Failed to send email via all configured transports.');
-}
-
-export async function sendOtpEmail(toEmail: string, otpCode: string): Promise<string> {
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#080305; color:#e2e8f0; padding:32px 24px; border:1px solid #450a0a; border-radius:10px; max-width:480px; margin:0 auto;">
-      <div style="font-size:12px; letter-spacing:2px; text-transform:uppercase; color:#f87171; font-weight:700; margin-bottom:12px;">
-        LYRIHOST VERIFICATION
-      </div>
-      <h1 style="font-size:22px; color:#f8fafc; margin:0 0 10px 0;">Confirm your email address</h1>
-      <p style="font-size:14px; color:#cbd5e1; line-height:1.55; margin:0 0 24px 0;">
-        Enter the one-time verification code below to finish creating your Lyrihost account. This code expires in <strong>10 minutes</strong>.
-      </p>
-      <div style="background:#14060a; border:1px solid #dc2626; border-radius:8px; padding:18px 20px; text-align:center; margin-bottom:24px;">
-        <span style="font-family:'IBM Plex Mono', monospace; font-size:32px; font-weight:700; letter-spacing:8px; color:#fecdd3;">${otpCode}</span>
-      </div>
-      <p style="font-size:12px; color:#94a3b8; margin:0;">
-        If you did not request this verification code, you can safely ignore this message.
-      </p>
-    </div>
-  `.trim();
-
-  try {
-    const result = await sendRawResendEmail({
-      to: toEmail,
-      subject: `Your Lyrihost verification code: ${otpCode}`,
-      html,
-      text: `Your Lyrihost verification code is ${otpCode}. It expires in 10 minutes.`,
-    });
-    return result.id;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unable to send OTP';
-    throw new Error(`Failed to send verification email: ${msg}`);
-  }
-}
-
-export async function sendLoginOtpEmail(toEmail: string, otpCode: string): Promise<string> {
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#080305; color:#e2e8f0; padding:32px 24px; border:1px solid #450a0a; border-radius:10px; max-width:480px; margin:0 auto;">
-      <div style="font-size:12px; letter-spacing:2px; text-transform:uppercase; color:#f87171; font-weight:700; margin-bottom:12px;">
-        LYRIHOST LOGIN SECURITY OTP
-      </div>
-      <h1 style="font-size:22px; color:#f8fafc; margin:0 0 10px 0;">Confirm your sign-in</h1>
-      <p style="font-size:14px; color:#cbd5e1; line-height:1.55; margin:0 0 24px 0;">
-        Someone entered your password to log in to Lyrihost. Enter the one-time security code below within <strong>10 minutes</strong> to unlock your session.
-      </p>
-      <div style="background:#14060a; border:1px solid #dc2626; border-radius:8px; padding:18px 20px; text-align:center; margin-bottom:24px;">
-        <span style="font-family:'IBM Plex Mono', monospace; font-size:32px; font-weight:700; letter-spacing:8px; color:#fecdd3;">${otpCode}</span>
-      </div>
-      <p style="font-size:12px; color:#94a3b8; margin:0;">
-        If you did not attempt to sign in, change your password immediately and contact admin support.
-      </p>
-    </div>
-  `.trim();
-
-  try {
-    const result = await sendRawResendEmail({
-      to: toEmail,
-      subject: `Lyrihost Login Security Code: ${otpCode}`,
-      html,
-      text: `Your Lyrihost Login Security OTP is ${otpCode}. It expires in 10 minutes.`,
-    });
-    return result.id;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unable to send login OTP';
-    throw new Error(`Failed to send login security OTP email: ${msg}`);
-  }
 }
 
 export async function sendBrandedNotificationEmail(params: {
@@ -871,7 +807,7 @@ export async function sendBrandedNotificationEmail(params: {
       ${highlightHtml}
       <hr style="border:none; border-top:1px solid #3f0d16; margin:22px 0 14px 0;" />
       <p style="font-size:12px; color:#94a3b8; margin:0;">
-        ${escapeHtml(params.footerNote || 'Lyrihost Cloud Bot Hosting Platform · 1 Coin = 1 KSH')}
+        ${escapeHtml(params.footerNote || 'Lyrihost Cloud Bot Hosting Platform')}
       </p>
     </div>
   `.trim();

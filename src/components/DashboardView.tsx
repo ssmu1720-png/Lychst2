@@ -6,9 +6,7 @@ import {
   Bot,
   CheckCircle2,
   ChevronRight,
-  Coins,
   Cpu,
-  Flame,
   GitBranch,
   Globe,
   HeartPulse,
@@ -26,6 +24,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MiniSparkline, RealtimeFleetChart } from './RealtimeTelemetryCharts';
+import type { FestiveSeasonInfo } from '../lib/season';
 import {
   DEPLOYMENT_PLANS,
   type AuthUser,
@@ -37,6 +36,7 @@ import {
 interface DashboardViewProps {
   deployments: BotDeployment[];
   currentUser: AuthUser;
+  season?: FestiveSeasonInfo;
   loading: boolean;
   streamConnected: boolean;
   lastSyncTime: string;
@@ -45,9 +45,7 @@ interface DashboardViewProps {
   onOpenDomains: () => void;
   onOpenCustomDeploy: () => void;
   onOpenTemplates: () => void;
-  onOpenCoins: () => void;
   onOpenSupport: () => void;
-  onClaimStreak: () => Promise<void>;
   onRenewBot: (botId: string, planId: DeploymentPlanId) => Promise<void>;
   onBotAction: (botId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
 }
@@ -150,12 +148,12 @@ function formatUptime(seconds: number): string {
 }
 
 function formatExpiryLabel(dep: BotDeployment): { label: string; expired: boolean } {
-  if (dep.planId === 'plan_unlimited' || !dep.expiresAt) {
+  if (!dep.expiresAt) {
     return { label: 'Unlimited', expired: false };
   }
   const ms = Date.parse(dep.expiresAt) - Date.now();
   if (ms <= 0) {
-    return { label: 'Expired', expired: true };
+    return { label: 'Expired (30d ended)', expired: true };
   }
   const days = Math.floor(ms / 86_400_000);
   const hours = Math.floor((ms % 86_400_000) / 3_600_000);
@@ -330,6 +328,7 @@ function BotHealthIndicator({
 export function DashboardView({
   deployments,
   currentUser,
+  season,
   loading,
   streamConnected,
   lastSyncTime,
@@ -338,9 +337,7 @@ export function DashboardView({
   onOpenDomains,
   onOpenCustomDeploy,
   onOpenTemplates,
-  onOpenCoins,
   onOpenSupport,
-  onClaimStreak,
   onRenewBot,
   onBotAction,
 }: DashboardViewProps) {
@@ -348,7 +345,6 @@ export function DashboardView({
   const [statusFilter, setStatusFilter] = useState<'all' | DeploymentStatus>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [claimingStreak, setClaimingStreak] = useState(false);
   const [renewMenuId, setRenewMenuId] = useState<string | null>(null);
   const [renewBusyId, setRenewBusyId] = useState<string | null>(null);
   const [renewFeedback, setRenewFeedback] = useState<string | null>(null);
@@ -407,15 +403,6 @@ export function DashboardView({
     }
   };
 
-  const handleStreakClick = async () => {
-    setClaimingStreak(true);
-    try {
-      await onClaimStreak();
-    } finally {
-      setClaimingStreak(false);
-    }
-  };
-
   const handlePlanRenew = async (
     e: React.MouseEvent,
     botId: string,
@@ -436,67 +423,39 @@ export function DashboardView({
 
   return (
     <div className="space-y-5">
-      {/* Wallet, Daily Streak & Quick Shortcuts Strip */}
+      {/* Quota & Quick Shortcuts Strip */}
       <section className="atelier-panel flex flex-col gap-3 rounded-lg border border-red-500/25 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
           <div className="flex items-center gap-2">
-            <Coins className="h-4 w-4 text-red-400" />
-            <span className="text-slate-400">Balance:</span>
-            <span className="font-mono font-semibold text-rose-200 tabular-nums">
-              {currentUser.unlimitedCoins ? 'Unlimited' : `${currentUser.coinBalance} Coins`}
-            </span>
-            {!currentUser.unlimitedCoins && (
-              <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                ({currentUser.coinBalance} KSH)
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Flame className="h-4 w-4 text-amber-400" />
-            <span className="text-slate-400">Daily Streak:</span>
-            <span className="font-mono font-semibold text-amber-300 tabular-nums">
-              Day {currentUser.streakCount}
+            <Bot className="h-4 w-4 text-red-400" />
+            <span className="text-slate-400">Account:</span>
+            <span className="font-mono font-semibold text-rose-200">
+              {currentUser.isAdmin ? 'Administrator' : 'Free Hosting'}
             </span>
           </div>
 
           <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
             <span className="text-slate-400">Quota:</span>
             <span className="text-slate-200">
-              {currentUser.activeDeploymentsCount}/{currentUser.isAdmin ? '∞' : currentUser.maxDeployments}
+              {currentUser.activeDeploymentsCount}/{currentUser.isAdmin ? '∞' : currentUser.maxDeployments} deployments
             </span>
             <span aria-hidden="true" className="text-slate-600">·</span>
-            <span className="text-slate-400">Ref:</span>
-            <span className="text-emerald-400">{currentUser.referralCode}</span>
+            <span className="text-slate-400">
+              {season?.active ? '30d Free · Christmas 2×' : '30d Free'}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span className="text-emerald-400">{metrics.online} online</span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={!currentUser.canClaimDailyStreak || claimingStreak}
-            onClick={() => void handleStreakClick()}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              currentUser.canClaimDailyStreak
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                : 'border-red-950/90 bg-[#080305] text-slate-400 cursor-default'
-            }`}
-          >
-            <Flame className="h-3.5 w-3.5 text-amber-400" />
-            {claimingStreak
-              ? 'Claiming...'
-              : currentUser.canClaimDailyStreak
-                ? 'Claim +1 Daily Coin'
-                : 'Streak Claimed Today'}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenCoins}
+            onClick={onOpenTemplates}
             className="inline-flex items-center gap-1.5 rounded-md border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-[11px] font-medium text-rose-200 transition-colors hover:bg-red-500/20 whitespace-nowrap shrink-0"
           >
-            <Coins className="h-3.5 w-3.5 text-red-400" />
-            Buy / Transfer Coins
+            <Plus className="h-3.5 w-3.5 text-red-400" />
+            Deploy Bot
           </button>
 
           <button
@@ -779,7 +738,7 @@ export function DashboardView({
                         className="mt-2.5 rounded border border-red-500/40 bg-[#080305] p-2.5 space-y-2"
                       >
                         <div className="flex items-center justify-between text-[11px] font-medium text-slate-200">
-                          <span>Renew / Upgrade Plan</span>
+                          <span>Change RAM Tier</span>
                           <button
                             type="button"
                             onClick={() => setRenewMenuId(null)}
@@ -797,8 +756,8 @@ export function DashboardView({
                               onClick={(e) => void handlePlanRenew(e, dep.id, plan.id)}
                               className="rounded border border-red-950/90 bg-[#12070a] px-2 py-1.5 text-left text-[10px] hover:border-red-500/50 disabled:opacity-50"
                             >
-                              <div className="font-semibold text-rose-300">{plan.coinCost}c</div>
-                              <div className="text-slate-300">{plan.durationLabel}</div>
+                              <div className="font-semibold text-rose-300">{plan.name}</div>
+                              <div className="text-slate-300">Free</div>
                               <div className="font-mono text-emerald-400">{plan.memoryLimitMb}MB</div>
                             </button>
                           ))}
@@ -870,10 +829,10 @@ export function DashboardView({
                             e.stopPropagation();
                             setRenewMenuId((prev) => (prev === dep.id ? null : dep.id));
                           }}
-                          title="Renew or Upgrade Plan"
+                          title="Change RAM Tier"
                           className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
                         >
-                          Plan
+                          Tier
                         </button>
                         {dep.status === 'online' ? (
                           <button

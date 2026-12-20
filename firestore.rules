@@ -290,7 +290,7 @@ service cloud.firestore {
             incoming().role == 'user' &&
             incoming().coinBalance == 0 &&
             incoming().unlimitedCoins == false &&
-            incoming().maxDeployments == 5
+            incoming().maxDeployments == 1
           )
         );
 

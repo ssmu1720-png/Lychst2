@@ -37,7 +37,7 @@ const QUICK_ISSUE_PROMPTS = [
   'My bot is online but not replying to messages',
   'WhatsApp session rejected / 401 or QR error',
   'Bot has high latency or keeps disconnecting',
-  'M-Pesa / Coins balance or deployment error',
+  'How do I sign in or increase my deployment quota?',
 ] as const;
 
 interface SupportViewProps {
@@ -70,9 +70,6 @@ export function SupportView({
 
   // User Preferences state
   const [promoOptIn, setPromoOptIn] = useState<boolean>(currentUser.promoEmailsOptIn);
-  const [lowCoinThreshold, setLowCoinThreshold] = useState<number>(
-    preferences.lowCoinAlertThreshold ?? 10
-  );
   const [defaultRegion, setDefaultRegion] = useState<DeployRegion>(preferences.defaultRegion);
   const [defaultRestartPolicy, setDefaultRestartPolicy] = useState<RestartPolicy>(
     preferences.defaultRestartPolicy
@@ -178,7 +175,6 @@ export function SupportView({
         },
         body: JSON.stringify({
           promoEmailsOptIn: promoOptIn,
-          lowCoinAlertThreshold: lowCoinThreshold,
           defaultRegion,
           defaultRestartPolicy,
         }),
@@ -366,7 +362,7 @@ export function SupportView({
                   Describe what happened with your bot or account.
                 </p>
                 <p className="leading-relaxed">
-                  Include error logs, bot name, or symptoms (e.g., not responding, pairing error, coins/M-Pesa delay). I will inspect your bot status and walk you through the fix — and if it needs manual help, I will connect you directly to human support (<span className="font-mono text-emerald-300">{SUPPORT_PHONE}</span> · <span className="font-mono text-rose-300">{ADMIN_EMAIL}</span>).
+                  Include error logs, bot name, or symptoms (e.g., not responding, pairing error, deployment crash). I will inspect your bot status and walk you through the fix — and if it needs manual help, I will connect you directly to human support (<span className="font-mono text-emerald-300">{SUPPORT_PHONE}</span> · <span className="font-mono text-rose-300">{ADMIN_EMAIL}</span>).
                 </p>
               </div>
             </div>
@@ -456,7 +452,7 @@ export function SupportView({
             type="text"
             value={aiInput}
             onChange={(e) => setAiInput(e.target.value)}
-            placeholder="Describe your issue (e.g. bot slow, offline, session rejected, coins)..."
+            placeholder="Describe your issue (e.g. bot slow, offline, session rejected, quota)..."
             className="flex-1 rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
           />
           <button
@@ -496,7 +492,7 @@ export function SupportView({
                   className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100 focus:border-red-400 focus:outline-none"
                 >
                   <option value="complaint">Complaint</option>
-                  <option value="billing">Coins / Billing Issue</option>
+                  <option value="billing">Account / Quota Issue</option>
                   <option value="bug">Bot Deployment Bug</option>
                   <option value="feature">Feature Request</option>
                   <option value="other">Other Inquiry</option>
@@ -538,7 +534,7 @@ export function SupportView({
                 required
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Explain the issue, bot ID, transaction ref, or feedback..."
+                placeholder="Explain the issue, bot ID, error logs, or feedback..."
                 className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
               />
             </div>
@@ -599,25 +595,11 @@ export function SupportView({
                   Receive Promotional &amp; Update Emails
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-400">
-                  Allow Lyrihost to send coin promos, coupon drops, and platform updates to{' '}
+                  Allow Lyrihost to send announcements and platform updates to{' '}
                   <span className="font-mono text-slate-300">{currentUser.email}</span>.
                 </p>
               </div>
             </label>
-
-            <div>
-              <label className="block text-[11px] font-medium text-slate-300">
-                Low Coin Balance Alert Threshold
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={1000}
-                value={lowCoinThreshold}
-                onChange={(e) => setLowCoinThreshold(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-md border border-red-950/90 bg-[#080305] px-3 py-2 font-mono text-xs text-slate-100 tabular-nums focus:border-red-400 focus:outline-none"
-              />
-            </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>

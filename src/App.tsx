@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { Coins, Flame, LogOut, Menu, Plus, X } from 'lucide-react';
+import { LogOut, Menu, Plus, X } from 'lucide-react';
 import { AdminView } from './components/AdminView';
 import { AuthView } from './components/AuthView';
 import { BotInspectorView } from './components/BotInspectorView';
-import { CoinsView } from './components/CoinsView';
 import { CustomRepoDeployView } from './components/CustomRepoDeployView';
 import { DashboardView } from './components/DashboardView';
 import { DomainsView } from './components/DomainsView';
+import christmasAuthBackdrop from './assets/images/christmas_auth_backdrop_1797722401231.jpg';
+import { FestiveBanner } from './components/FestiveBanner';
+import { ChristmasLightsStrand } from './components/FestiveDecorations';
+import { FestiveSnowCanvas } from './components/FestiveSnowCanvas';
 import { LyrihostLogo } from './components/LyrihostLogo';
 import { MatrixRainCanvas } from './components/MatrixRainCanvas';
 import { PlatformSettingsView } from './components/PlatformSettingsView';
@@ -15,6 +18,7 @@ import { SecurityAuditsView } from './components/SecurityAuditsView';
 import { SupportView } from './components/SupportView';
 import { TemplatesView } from './components/TemplatesView';
 import { firebaseAuth, googleAuthProvider } from './lib/firebase';
+import { getFestiveSeasonInfo, type FestiveSeasonInfo } from './lib/season';
 import {
   deleteDeploymentFromFirestore,
   loadUserDeploymentsFromFirestore,
@@ -26,7 +30,6 @@ import {
   ADMIN_EMAIL,
   type AuthUser,
   type BotDeployment,
-  type DailyStreakReward,
   type DeploymentPlanId,
   type PlatformPreferences,
 } from './types/lyrihost';
@@ -38,7 +41,6 @@ type ActiveRoute =
   | 'templates'
   | 'domains'
   | 'custom'
-  | 'coins'
   | 'support'
   | 'security'
   | 'settings'
@@ -82,7 +84,6 @@ export default function App() {
     }
   });
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [streakBanner, setStreakBanner] = useState<DailyStreakReward | null>(null);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [cloudDeployments, setCloudDeployments] = useState<CloudDeploymentSpec[]>([]);
@@ -90,6 +91,24 @@ export default function App() {
   const [cloudNotice, setCloudNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  const [season, setSeason] = useState<FestiveSeasonInfo>(() => getFestiveSeasonInfo());
+  const [backdropFailed, setBackdropFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/season')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: FestiveSeasonInfo | null) => {
+        if (active && data && typeof data.active === 'boolean') {
+          setSeason(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
@@ -120,13 +139,9 @@ export default function App() {
         }
         const data = (await res.json()) as {
           user?: AuthUser;
-          streakReward?: DailyStreakReward | null;
         };
         if (active) {
           setCurrentUser(data.user ?? null);
-          if (data.streakReward?.claimedNow) {
-            setStreakBanner(data.streakReward);
-          }
         }
       } catch {
         try {
@@ -150,6 +165,39 @@ export default function App() {
     };
   }, [authToken]);
 
+  // If Firebase Auth holds a live user session but server session token is missing, exchange silently
+  useEffect(() => {
+    if (authToken || currentUser || !firebaseUser) return;
+    let active = true;
+    const restoreFromFirebase = async () => {
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        const resp = await fetch('/api/auth/firebase', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken, acceptedTerms: true }),
+        });
+        if (!resp.ok) return;
+        const data = (await resp.json()) as { token?: string; user?: AuthUser };
+        if (active && data.token && data.user) {
+          try {
+            window.localStorage.setItem(AUTH_STORAGE_KEY, data.token);
+          } catch {
+            // ignore
+          }
+          setAuthToken(data.token);
+          setCurrentUser(data.user);
+        }
+      } catch {
+        // leave user on AuthView if exchange fails
+      }
+    };
+    void restoreFromFirebase();
+    return () => {
+      active = false;
+    };
+  }, [authToken, currentUser, firebaseUser]);
+
   const refreshUser = useCallback(async () => {
     if (!authToken) return;
     try {
@@ -166,11 +214,7 @@ export default function App() {
     }
   }, [authToken]);
 
-  const handleAuthenticated = (
-    token: string,
-    user: AuthUser,
-    streakReward?: DailyStreakReward | null
-  ) => {
+  const handleAuthenticated = (token: string, user: AuthUser) => {
     try {
       window.localStorage.setItem(AUTH_STORAGE_KEY, token);
     } catch {
@@ -180,9 +224,6 @@ export default function App() {
     setCurrentUser(user);
     setAuthChecking(false);
     setRoute('dashboard');
-    if (streakReward?.claimedNow) {
-      setStreakBanner(streakReward);
-    }
   };
 
   const handleLogout = async () => {
@@ -194,10 +235,11 @@ export default function App() {
     }
     setAuthToken(null);
     setCurrentUser(null);
-    setStreakBanner(null);
     setDeployments([]);
+    setCloudDeployments([]);
     setMobileNavOpen(false);
     setRoute('dashboard');
+    void signOut(firebaseAuth).catch(() => {});
     if (tokenToRevoke) {
       void fetch('/api/auth/logout', {
         method: 'POST',
@@ -435,23 +477,6 @@ export default function App() {
     }
   };
 
-  const handleClaimDailyStreak = async () => {
-    if (!authToken) return;
-    const resp = await fetch('/api/wallet/streak/claim', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (!resp.ok) return;
-    const data = (await resp.json()) as {
-      user?: AuthUser;
-      reward?: DailyStreakReward;
-    };
-    if (data.user) setCurrentUser(data.user);
-    if (data.reward?.claimedNow) {
-      setStreakBanner(data.reward);
-    }
-  };
-
   const handleRenewBotPlan = async (botId: string, planId: DeploymentPlanId) => {
     if (!authToken) return;
     const resp = await fetch(`/api/deployments/${botId}/renew`, {
@@ -502,7 +527,7 @@ export default function App() {
   }
 
   if (!currentUser || !authToken) {
-    return <AuthView onAuthenticated={handleAuthenticated} />;
+    return <AuthView onAuthenticated={handleAuthenticated} season={season} />;
   }
 
   const isAdmin =
@@ -515,18 +540,42 @@ export default function App() {
     { id: 'dashboard', label: 'Deployments' },
     { id: 'templates', label: 'Templates' },
     { id: 'domains', label: 'Domains' },
-    { id: 'coins', label: 'Coins' },
     { id: 'support', label: 'Support' },
     { id: 'settings', label: 'Settings' },
     ...(isAdmin ? [{ id: 'admin' as const, label: 'Admin' }] : []),
   ];
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-[#080305] text-slate-200">
-      <MatrixRainCanvas intensity={preferences.matrixIntensity} hasAlert={hasCriticalAlert} />
+    <div
+      className={`relative flex min-h-screen flex-col text-slate-200 ${
+        season.active ? 'theme-christmas' : 'bg-[#080305]'
+      }`}
+    >
+      {season.active && !backdropFailed && (
+        <>
+          <img
+            src={christmasAuthBackdrop}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            onError={() => setBackdropFailed(true)}
+            className="pointer-events-none fixed inset-0 z-0 h-full w-full object-cover opacity-[0.22]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_75%_65%_at_50%_30%,rgba(6,13,9,0.58)_0%,rgba(5,11,8,0.8)_100%)]"
+          />
+        </>
+      )}
+
+      {season.active ? (
+        <FestiveSnowCanvas intensity={preferences.matrixIntensity} />
+      ) : (
+        <MatrixRainCanvas intensity={preferences.matrixIntensity} hasAlert={hasCriticalAlert} />
+      )}
 
       {/* Standard 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-red-500/20 bg-[#0b0407]/92 backdrop-blur-md">
+      <header className="festive-header sticky top-0 z-30 border-b border-red-500/20 bg-[#0b0407]/92 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
           {/* Zone 1: Brand Title */}
           <button
@@ -534,7 +583,7 @@ export default function App() {
             onClick={() => navigate('dashboard')}
             className="focus-visible:outline-2 focus-visible:outline-red-400 whitespace-nowrap shrink-0"
           >
-            <LyrihostLogo />
+            <LyrihostLogo festive={season.active} />
           </button>
 
           {/* Zone 2: Clean Single-Line Nav Links */}
@@ -551,31 +600,27 @@ export default function App() {
                   onClick={() => navigate(item.id)}
                   className={`relative py-1 text-xs font-medium tracking-wide transition-colors whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'text-red-300'
+                      ? season.active
+                        ? 'text-amber-200'
+                        : 'text-red-300'
                       : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {item.label}
                   {isActive && (
-                    <span className="absolute inset-x-0 -bottom-1 h-px bg-gradient-to-r from-transparent via-red-400 to-transparent" />
+                    <span
+                      className={`absolute inset-x-0 -bottom-1 h-px bg-gradient-to-r from-transparent ${
+                        season.active ? 'via-amber-300' : 'via-red-400'
+                      } to-transparent`}
+                    />
                   )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: Coin Pill + Deploy CTA + Logout + Mobile Menu Trigger */}
+          {/* Zone 3: Deploy CTA + Logout + Mobile Menu Trigger */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigate('coins')}
-              title="Open Coins Wallet"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-red-950/90 bg-[#0d0508] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-rose-200 transition-colors hover:border-red-500/45 whitespace-nowrap shrink-0 tabular-nums"
-            >
-              <Coins className="h-3.5 w-3.5 text-red-400" />
-              {currentUser.unlimitedCoins ? '∞' : `${currentUser.coinBalance}c`}
-            </button>
-
             <button
               type="button"
               onClick={() => navigate('templates')}
@@ -644,7 +689,7 @@ export default function App() {
               </button>
               <div className="mt-2 flex items-center justify-between border-t border-red-950/70 pt-2.5">
                 <span className="truncate font-mono text-xs text-slate-400">
-                  {currentUser.email} ({currentUser.unlimitedCoins ? '∞' : `${currentUser.coinBalance}c`})
+                  {currentUser.email}
                 </span>
                 <button
                   type="button"
@@ -658,33 +703,23 @@ export default function App() {
             </div>
           </nav>
         )}
+        {season.active && (
+          <ChristmasLightsStrand
+            count={28}
+            compact
+            className="absolute inset-x-0 top-full -mt-[2px]"
+          />
+        )}
       </header>
-
-      {/* Daily Streak Login Reward Banner */}
-      {streakBanner && streakBanner.claimedNow && (
-        <div className="relative z-20 border-b border-amber-500/35 bg-amber-500/10 px-4 py-2.5">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 text-xs text-amber-200 sm:px-2 lg:px-4">
-            <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 shrink-0 text-amber-400" />
-              <span>{streakBanner.message}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStreakBanner(null)}
-              className="rounded border border-amber-500/40 px-2 py-0.5 text-[11px] hover:bg-amber-500/20"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Centered Full-Width Content Workspace */}
       <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <FestiveBanner season={season} />
         {route === 'dashboard' && (
           <DashboardView
             deployments={deployments}
             currentUser={currentUser}
+            season={season}
             loading={loading}
             streamConnected={streamConnected}
             lastSyncTime={lastSyncTime}
@@ -697,9 +732,7 @@ export default function App() {
             onOpenDomains={() => navigate('domains')}
             onOpenCustomDeploy={() => navigate('custom')}
             onOpenTemplates={() => navigate('templates')}
-            onOpenCoins={() => navigate('coins')}
             onOpenSupport={() => navigate('support')}
-            onClaimStreak={handleClaimDailyStreak}
             onRenewBot={handleRenewBotPlan}
             onBotAction={handleBotAction}
           />
@@ -709,10 +742,10 @@ export default function App() {
           <TemplatesView
             authToken={authToken}
             currentUser={currentUser}
+            season={season}
             initialPlanId={preferredPlanId}
             preferences={preferences}
             onOpenCustomDeploy={() => navigate('custom')}
-            onOpenCoins={() => navigate('coins')}
             onDeployed={(created) => {
               setDeployments((prev) => [created, ...prev]);
               setSelectedBotId(created.id);
@@ -729,10 +762,10 @@ export default function App() {
           <CustomRepoDeployView
             authToken={authToken}
             currentUser={currentUser}
+            season={season}
             initialPlanId={preferredPlanId}
             preferences={preferences}
             onOpenTemplates={() => navigate('templates')}
-            onOpenCoins={() => navigate('coins')}
             onDeployed={(created) => {
               setDeployments((prev) => [created, ...prev]);
               setSelectedBotId(created.id);
@@ -767,18 +800,6 @@ export default function App() {
             }}
             onOpenSettings={() => navigate('settings')}
             onOpenCustomDeploy={() => navigate('custom')}
-          />
-        )}
-
-        {route === 'coins' && (
-          <CoinsView
-            authToken={authToken}
-            currentUser={currentUser}
-            onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
-            onDeployWithPlan={(planId) => {
-              setPreferredPlanId(planId);
-              navigate('templates');
-            }}
           />
         )}
 
@@ -848,6 +869,7 @@ export default function App() {
           <BotInspectorView
             authToken={authToken}
             deployment={selectedBot}
+            season={season}
             initialTab={inspectorTab}
             onBack={() => setRoute('dashboard')}
             onUpdated={(updated) => {
@@ -885,9 +907,13 @@ export default function App() {
       </main>
 
       {/* Clean Minimal Footer */}
-      <footer className="relative z-10 border-t border-red-950/60 bg-[#0a0406]/85">
+      <footer className="festive-footer relative z-10 border-t border-red-950/60 bg-[#0a0406]/85">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8">
-          <span>Lyrihost · Bot Deployment, Coins &amp; GitHub Security Console</span>
+          <span className={season.active ? 'text-amber-100/80' : undefined}>
+            {season.active
+              ? 'Lyrihost · Merry Christmas & Happy Holidays'
+              : 'Lyrihost · Bot Deployment & GitHub Security Console'}
+          </span>
           <div className="flex flex-wrap items-center gap-4">
             <button type="button" onClick={() => navigate('dashboard')} className="hover:text-slate-300">
               Deployments
@@ -897,9 +923,6 @@ export default function App() {
             </button>
             <button type="button" onClick={() => navigate('custom')} className="hover:text-slate-300">
               Custom Repo
-            </button>
-            <button type="button" onClick={() => navigate('coins')} className="hover:text-slate-300">
-              Coins
             </button>
             <button type="button" onClick={() => navigate('support')} className="hover:text-slate-300">
               Support

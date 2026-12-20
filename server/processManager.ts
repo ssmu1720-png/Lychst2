@@ -3,10 +3,17 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const BOT_VOLUME_ROOT =
+  process.env.LYRIHOST_VOLUME_MOUNT_PATH?.trim() ||
+  process.env.GCP_VOLUME_MOUNT_PATH?.trim() ||
+  process.env.CLOUD_RUN_VOLUME_MOUNT_PATH?.trim() ||
+  process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim() ||
+  '';
+
 const BOTS_DIR = process.env.BOTS_DIR
   ? path.resolve(process.env.BOTS_DIR)
-  : process.env.RAILWAY_VOLUME_MOUNT_PATH
-    ? path.join(path.resolve(process.env.RAILWAY_VOLUME_MOUNT_PATH), 'bot_instances')
+  : BOT_VOLUME_ROOT
+    ? path.join(path.resolve(BOT_VOLUME_ROOT), 'bot_instances')
     : path.join(process.cwd(), 'bot_instances');
 
 export interface BotProcess {

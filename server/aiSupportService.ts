@@ -80,7 +80,7 @@ function shouldRecommendEscalation(userMessage: string, replyText: string): bool
   return (
     combined.includes(SUPPORT_PHONE) ||
     combined.includes(ADMIN_EMAIL.toLowerCase()) ||
-    /\b(mpesa|m-pesa|payment|stk|refund|billing|coin balance|suspend|banned|still not working|tried everything|hard|urgent|escalat|human support|admin ticket|contact support|401|403)\b/i.test(
+    /\b(suspend|banned|still not working|tried everything|hard|urgent|escalat|human support|admin ticket|contact support|401|403)\b/i.test(
       combined
     )
   );
@@ -94,17 +94,17 @@ export async function generateSupportAssistance(
 
   const systemInstruction = [
     'You are the Lyrihost Technical Support AI Assistant inside the operator dashboard.',
-    'Help operators quickly diagnose and fix issues with WhatsApp MD bots, Discord/Telegram/Slack bots, GitHub repo scanning, session pairing, environment variables, hosting plans, and deployment errors.',
+    'Help operators quickly diagnose and fix issues with WhatsApp MD bots, Discord/Telegram/Slack bots, GitHub repo scanning, session pairing, environment variables, resource tiers, and deployment errors.',
     '',
     'Key Lyrihost platform facts:',
     '- WhatsApp MD bots (e.g., Sila-MD, TurboFex, Toxic-MD, KING-MD, ELITE-PRO-V1, Vanguard-MD) need a fresh SESSION_ID from the template pairing site, MODE=public (if they want others to test commands), PREFIX (e.g. .), and OWNER_NUMBER.',
     '- Error 401 / 403 / "rejected session" means the WhatsApp Linked Device session expired or was logged out — regenerate SESSION_ID on the pairing site, update Config Vars, and Redeploy.',
     '- Always set Restart Policy to "always" for 24/7 uptime. Lyrihost runs active 15s WebSocket keepalives, group metadata caching, and local/public anti-sleep probes.',
     '- Private GitHub repos require a GitHub Personal Access Token (PAT) in Settings or deployment scan.',
-    '- Wallet & Hosting Plans use Coins (1 Coin = 1 KSH): 15-Day Standard (10 Coins / 512MB), 30-Day Pro (25 Coins / 1024MB), Unlimited Cluster (50 Coins / 2048MB). M-Pesa STK Push, Daily Streak, Referrals, and Coupons are in the Coins tab.',
+    '- All hosting tiers are free within each operator deployment quota (Standard 512 MB RAM, Pro 1024 MB RAM, Cluster 2048 MB RAM). Users sign in via Google or email & password.',
     '',
     'Escalation rule for hard/unresolved issues:',
-    `- If the problem is hard, requires manual intervention, billing/M-Pesa verification, account recovery, or persists after troubleshooting steps, tell the user clearly to reach Human Support directly:`,
+    `- If the problem is hard, requires manual intervention, quota increases, account recovery, or persists after troubleshooting steps, tell the user clearly to reach Human Support directly:`,
     `  * Support Phone / WhatsApp: ${SUPPORT_PHONE} (https://wa.me/${SUPPORT_PHONE})`,
     `  * Support Email: ${ADMIN_EMAIL}`,
     `  * Or use the "Write to Admin" ticket form on this Support page.`,

@@ -120,7 +120,7 @@ export function DomainsView({
     sampleInfo?.railwayDomain ||
     preferences.railwayDomain ||
     sampleInfo?.serverHost ||
-    (typeof window !== 'undefined' ? window.location.hostname : 'your-service.up.railway.app');
+    (typeof window !== 'undefined' ? window.location.hostname : 'your-service.a.run.app');
 
   const copyValue = async (key: string, value: string) => {
     try {
@@ -182,12 +182,12 @@ export function DomainsView({
           text:
             payload.publicAppEnabled !== undefined
               ? payload.publicAppEnabled
-                ? 'Public Railway & custom domain links enabled.'
+                ? 'Public Google Cloud & custom domain links enabled.'
                 : 'Public links disabled for this bot.'
               : payload.appSlug !== undefined
                 ? `Updated app link to ${data.networking?.pathAppUrl || `/app/${data.networking?.appSlug}/`}.`
                 : savedDomain
-                  ? `Saved "${savedDomain}". Point a CNAME record to ${activeRailwayHost} and click Verify DNS.`
+                  ? `Saved "${savedDomain}". Point a CNAME record to ${activeRailwayHost} (or ghs.googlehosted.com) and click Verify DNS.`
                   : 'Custom domain removed.',
         },
       }));
@@ -282,10 +282,10 @@ export function DomainsView({
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="font-display text-2xl font-semibold text-slate-50">
-              Custom <span className="italic font-medium text-red-400">Domains</span> &amp; Railway Links
+              Custom <span className="italic font-medium text-red-400">Domains</span> &amp; Google Cloud Links
             </h1>
             <p className="mt-1 text-xs text-slate-400">
-              Add or change custom domains for your Node.js apps and Node bots, copy Railway server URLs, and manage UptimeRobot endpoints in one place.
+              Add or change custom domains for your Node.js apps and Node bots, customize Google Cloud app URLs, and manage UptimeRobot endpoints in one place.
             </p>
           </div>
 
@@ -300,7 +300,7 @@ export function DomainsView({
                 className="inline-flex items-center gap-1.5 rounded-md border border-red-950/90 bg-[#0d0508] px-3 py-1.5 text-[11px] font-medium text-slate-200 hover:border-red-500/45"
               >
                 <Settings className="h-3.5 w-3.5 text-red-400" />
-                Change Railway Domain
+                Change Google Cloud Domain
               </button>
             )}
           </div>
@@ -437,7 +437,7 @@ export function DomainsView({
                       onChange={(e) =>
                         setDomainInputs((prev) => ({ ...prev, [dep.id]: e.target.value }))
                       }
-                      placeholder="api.yourdomain.com or mybot.up.railway.app"
+                      placeholder="api.yourdomain.com or mybot.a.run.app"
                       className="flex-1 rounded-md border border-red-950/90 bg-[#12070a] px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-red-400 focus:outline-none"
                     />
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -492,18 +492,18 @@ export function DomainsView({
 
                   <p className="text-[11px] text-slate-400">
                     Point a <code className="font-mono text-rose-300">CNAME</code> record from your domain to{' '}
-                    <code className="font-mono text-emerald-300">{activeRailwayHost}</code> and add the domain under Railway Service → Settings → Networking for automatic HTTPS.
+                    <code className="font-mono text-emerald-300">{activeRailwayHost}</code> (or map it under Google Cloud Run → Domain Mappings / Cloud Load Balancer for automatic HTTPS).
                   </p>
                 </div>
 
-                {/* Default Railway Link + UptimeRobot URL */}
+                {/* Default Google Cloud Link + UptimeRobot URL */}
                 {publicEnabled && (
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                     {pathUrl && (
                       <div className="rounded-md border border-red-950/75 bg-[#080305] p-3 space-y-1.5">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
                           <Link2 className="h-3.5 w-3.5 text-red-400" />
-                          <span>Editable Railway / Server App URL</span>
+                          <span>Editable Google Cloud / Server App URL</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <div className="flex flex-1 min-w-[200px] items-center rounded border border-red-950/80 bg-[#12070a] px-2.5 py-1.5 font-mono text-[11px]">

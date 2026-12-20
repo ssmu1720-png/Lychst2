@@ -28,19 +28,32 @@ import {
   type SupportTicketStatus,
 } from '../src/types/lyrihost.ts';
 import type { TemplateBotSpec, TemplateEnvField } from '../src/catalog/templateBots.ts';
+import {
+  FREE_DEPLOYMENT_DAYS,
+  NORMAL_MAX_DEPLOYMENTS,
+  computeFreeDeploymentExpiryIso,
+  getEffectiveMaxDeployments,
+  isChristmasSeason,
+} from '../src/lib/season.ts';
 
 const DEFAULT_LOCAL_DATA_DIR = path.resolve(process.cwd(), 'data');
+const VOLUME_MOUNT_ROOT =
+  process.env.LYRIHOST_VOLUME_MOUNT_PATH?.trim() ||
+  process.env.GCP_VOLUME_MOUNT_PATH?.trim() ||
+  process.env.CLOUD_RUN_VOLUME_MOUNT_PATH?.trim() ||
+  process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim() ||
+  '';
 export const DATA_DIR = process.env.LYRIHOST_DATA_DIR
   ? path.resolve(process.env.LYRIHOST_DATA_DIR)
-  : process.env.RAILWAY_VOLUME_MOUNT_PATH
-    ? path.join(path.resolve(process.env.RAILWAY_VOLUME_MOUNT_PATH), 'data')
+  : VOLUME_MOUNT_ROOT
+    ? path.join(path.resolve(VOLUME_MOUNT_ROOT), 'data')
     : DEFAULT_LOCAL_DATA_DIR;
 export const DB_FILE = path.join(DATA_DIR, 'lyrihost.db');
 export const LEGACY_STATE_FILE = path.join(DATA_DIR, 'lyrihost-state.json');
 
 export const REFERRAL_REWARD_COINS = 2;
 export const DAILY_STREAK_COINS = 1;
-export const DEFAULT_MAX_DEPLOYMENTS = 5;
+export const DEFAULT_MAX_DEPLOYMENTS = NORMAL_MAX_DEPLOYMENTS;
 
 export function makeId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
@@ -381,6 +394,21 @@ export function getDb(): DatabaseSync {
 
   dbInstance = db;
   migrateLegacyJsonIfNeeded(db);
+  // One-time migration: shift untouched legacy default quota (5) to the standard free quota (1).
+  // Christmas season automatically boosts effective quota to 2 through Jan 5 via getEffectiveMaxDeployments().
+  const quotaMigrated = db
+    .prepare('SELECT value FROM app_meta WHERE key = ?')
+    .get('seasonal_quota_v1_applied') as { value: string } | undefined;
+  if (!quotaMigrated) {
+    db.prepare('UPDATE users SET max_deployments = ? WHERE role != ? AND max_deployments = 5').run(
+      NORMAL_MAX_DEPLOYMENTS,
+      'admin'
+    );
+    db.prepare('INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)').run(
+      'seasonal_quota_v1_applied',
+      nowIso()
+    );
+  }
   ensureDailyDbBackup(db);
   return db;
 }
@@ -396,11 +424,17 @@ function generateReferralCode(db: DatabaseSync): string {
 
 export function detectEnvRailwayDomain(): string {
   const raw =
+    process.env.GCP_PUBLIC_DOMAIN?.trim() ||
+    process.env.CLOUD_RUN_SERVICE_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_HOSTNAME?.trim() ||
+    process.env.APP_URL?.trim() ||
+    process.env.PUBLIC_URL?.trim() ||
     process.env.RAILWAY_PUBLIC_DOMAIN?.trim() ||
     process.env.RAILWAY_STATIC_URL?.trim() ||
     '';
   if (!raw) return '';
-  return raw
+  const cleaned = raw
     .toLowerCase()
     .replace(/^https?:\/\//i, '')
     .split('/')[0]
@@ -408,6 +442,16 @@ export function detectEnvRailwayDomain(): string {
     .split('#')[0]
     .split(':')[0]
     .replace(/\.+$/, '');
+  if (
+    !cleaned ||
+    cleaned === 'localhost' ||
+    cleaned === '127.0.0.1' ||
+    cleaned === 'my_app_url' ||
+    !cleaned.includes('.')
+  ) {
+    return '';
+  }
+  return cleaned;
 }
 
 export function getDefaultPreferences(): PlatformPreferences {
@@ -596,7 +640,7 @@ export function buildAuthUser(row: DbUserRow): AuthUser {
     isAdmin: admin,
     coinBalance: admin ? 999999 : row.coin_balance,
     unlimitedCoins: admin,
-    maxDeployments: admin ? 999 : row.max_deployments,
+    maxDeployments: getEffectiveMaxDeployments(row.max_deployments, admin),
     activeDeploymentsCount,
     referralCode: row.referral_code,
     referralCount,
@@ -919,6 +963,58 @@ export function finalizeVerifiedSignup(params: {
   }
 }
 
+export function upsertFirebaseUser(params: {
+  uid: string;
+  email: string;
+  acceptedTerms?: boolean;
+}): DbUserRow {
+  const db = getDb();
+  const cleanEmail = params.email.trim().toLowerCase();
+  const admin = isAdminEmail(cleanEmail);
+  const now = nowIso();
+
+  const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(cleanEmail) as
+    | DbUserRow
+    | undefined;
+
+  if (existing) {
+    if (existing.verified !== 1 || (admin && existing.role !== 'admin')) {
+      db.prepare('UPDATE users SET verified = 1, role = ? WHERE id = ?').run(
+        admin ? 'admin' : existing.role,
+        existing.id
+      );
+      return getUserById(existing.id)!;
+    }
+    return existing;
+  }
+
+  const userId = makeId('usr');
+  const ownRefCode = generateReferralCode(db);
+  // Mark password_hash with a non-matching sentinel since Firebase Auth manages credentials
+  const firebasePasswordSentinel = `firebase:${params.uid}`;
+
+  db.prepare(
+    `INSERT INTO users
+     (id, email, password_hash, verified, role, coin_balance, max_deployments, referral_code,
+      referred_by_user_id, referral_rewarded, streak_count, last_streak_date, last_streak_claimed_at,
+      promo_emails_opt_in, accepted_terms, consent_accepted_at, preferences_json, created_at)
+     VALUES (?, ?, ?, 1, ?, 0, ?, ?, NULL, 0, 0, NULL, NULL, 1, ?, ?, ?, ?)`
+  ).run(
+    userId,
+    cleanEmail,
+    firebasePasswordSentinel,
+    admin ? 'admin' : 'user',
+    admin ? 999 : DEFAULT_MAX_DEPLOYMENTS,
+    ownRefCode,
+    params.acceptedTerms === false ? 0 : 1,
+    now,
+    JSON.stringify(getDefaultPreferences()),
+    now
+  );
+
+  return getUserById(userId)!;
+}
+
 export function createSessionRecord(user: DbUserRow, ttlMs: number): DbSessionRow {
   const db = getDb();
   const nowMs = Date.now();
@@ -1014,133 +1110,65 @@ export function claimDailyStreak(userId: string): {
   }
 }
 
-export function spendCoinsForDeployment(params: {
+export function authorizeFreeDeployment(params: {
   userId: string;
   planId: DeploymentPlanId;
-  botId: string;
-  botName: string;
 }): {
   plan: DeploymentPlanSpec;
   expiresAt: string | null;
-  newBalance: number;
 } {
   const db = getDb();
   const plan = getDeploymentPlan(params.planId);
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(params.userId) as
-      | DbUserRow
-      | undefined;
-    if (!user) {
-      throw new Error('Operator account not found.');
-    }
-
-    const admin = isAdminEmail(user.email);
-    const botCountRow = db
-      .prepare('SELECT COUNT(*) AS cnt FROM deployments WHERE owner_user_id = ?')
-      .get(user.id) as { cnt: number };
-    const currentBots = botCountRow?.cnt ?? 0;
-
-    if (!admin && currentBots >= user.max_deployments) {
-      throw new Error(
-        `Deployment limit reached (${currentBots}/${user.max_deployments} bots). Contact ${ADMIN_EMAIL} or remove an unused bot.`
-      );
-    }
-
-    if (!admin && user.coin_balance < plan.coinCost) {
-      throw new Error(
-        `Insufficient coins: ${plan.name} costs ${plan.coinCost} Coins (${plan.kshCost} KSH), and your balance is ${user.coin_balance} Coins.`
-      );
-    }
-
-    const nextBalance = admin ? 999999 : user.coin_balance - plan.coinCost;
-    if (!admin) {
-      db.prepare('UPDATE users SET coin_balance = ? WHERE id = ?').run(nextBalance, user.id);
-    }
-
-    insertTransaction(db, {
-      userId: user.id,
-      type: 'deploy_spend',
-      amount: admin ? 0 : -plan.coinCost,
-      balanceAfter: nextBalance,
-      description: admin
-        ? `Deployed "${params.botName}" on ${plan.name} (${plan.memoryLimitMb} MB RAM · Admin Unlimited)`
-        : `Deployed "${params.botName}" on ${plan.name} (${plan.durationLabel}, ${plan.memoryLimitMb} MB RAM)`,
-      referenceId: params.botId,
-    });
-
-    db.exec('COMMIT');
-
-    const expiresAt =
-      plan.durationDays !== null
-        ? new Date(Date.now() + plan.durationDays * 86400 * 1000).toISOString()
-        : null;
-
-    return { plan, expiresAt, newBalance: nextBalance };
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(params.userId) as
+    | DbUserRow
+    | undefined;
+  if (!user) {
+    throw new Error('Operator account not found.');
   }
+
+  const admin = isAdminEmail(user.email);
+  const botCountRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM deployments WHERE owner_user_id = ?')
+    .get(user.id) as { cnt: number };
+  const currentBots = botCountRow?.cnt ?? 0;
+  const effectiveMax = getEffectiveMaxDeployments(user.max_deployments, admin);
+
+  if (!admin && currentBots >= effectiveMax) {
+    const seasonalNote = isChristmasSeason()
+      ? ' (Christmas Special: 2 free deployments per user)'
+      : ` (standard allowance: ${NORMAL_MAX_DEPLOYMENTS} free deployment for ${FREE_DEPLOYMENT_DAYS} days)`;
+    throw new Error(
+      `Deployment limit reached (${currentBots}/${effectiveMax} bots)${seasonalNote}. Contact ${ADMIN_EMAIL} or remove an unused bot.`
+    );
+  }
+
+  return {
+    plan,
+    expiresAt: admin ? null : computeFreeDeploymentExpiryIso(),
+  };
 }
 
-export function renewDeploymentPlan(params: {
+export function updateDeploymentPlanFree(params: {
   userId: string;
-  botId: string;
   planId: DeploymentPlanId;
   currentExpiresAt?: string | null;
-  botName: string;
 }): {
   plan: DeploymentPlanSpec;
   expiresAt: string | null;
-  newBalance: number;
 } {
-  const db = getDb();
-  const plan = getDeploymentPlan(params.planId);
-
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(params.userId) as
-      | DbUserRow
-      | undefined;
-    if (!user) throw new Error('Operator account not found.');
-
-    const admin = isAdminEmail(user.email);
-    if (!admin && user.coin_balance < plan.coinCost) {
-      throw new Error(
-        `Insufficient coins: ${plan.name} costs ${plan.coinCost} Coins (${plan.kshCost} KSH), and your balance is ${user.coin_balance} Coins.`
-      );
-    }
-
-    const nextBalance = admin ? 999999 : user.coin_balance - plan.coinCost;
-    if (!admin) {
-      db.prepare('UPDATE users SET coin_balance = ? WHERE id = ?').run(nextBalance, user.id);
-    }
-
-    let expiresAt: string | null = null;
-    if (plan.durationDays !== null) {
-      const baseMs =
-        params.currentExpiresAt && Date.parse(params.currentExpiresAt) > Date.now()
-          ? Date.parse(params.currentExpiresAt)
-          : Date.now();
-      expiresAt = new Date(baseMs + plan.durationDays * 86400 * 1000).toISOString();
-    }
-
-    insertTransaction(db, {
-      userId: user.id,
-      type: 'deploy_spend',
-      amount: admin ? 0 : -plan.coinCost,
-      balanceAfter: nextBalance,
-      description: `Upgraded/Renewed "${params.botName}" to ${plan.name} (${plan.memoryLimitMb} MB RAM)`,
-      referenceId: params.botId,
-    });
-
-    db.exec('COMMIT');
-    return { plan, expiresAt, newBalance: nextBalance };
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+  const user = getUserById(params.userId);
+  if (!user) {
+    throw new Error('Operator account not found.');
   }
+  const admin = isAdminEmail(user.email);
+  const plan = getDeploymentPlan(params.planId);
+  return {
+    plan,
+    expiresAt: admin
+      ? null
+      : params.currentExpiresAt ?? computeFreeDeploymentExpiryIso(),
+  };
 }
 
 export function transferCoins(params: {
@@ -1766,7 +1794,7 @@ export function listAllAdminUsers(): AdminUserSummary[] {
       verified: u.verified === 1,
       coinBalance: admin ? 999999 : u.coin_balance,
       unlimitedCoins: admin,
-      maxDeployments: admin ? 999 : u.max_deployments,
+      maxDeployments: getEffectiveMaxDeployments(u.max_deployments, admin),
       deploymentCount: getUserDeploymentCount(u.id),
       referralCode: u.referral_code,
       referralCount: getUserReferralCount(u.id),

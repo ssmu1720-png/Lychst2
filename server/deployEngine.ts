@@ -144,7 +144,15 @@ export class BotDeploymentEngine {
     if (learnedOrigin) {
       try {
         const h = normalizeHostname(new URL(learnedOrigin).hostname);
-        if (h && h.endsWith('.up.railway.app')) learnedRailway = h;
+        if (
+          h &&
+          (h.endsWith('.run.app') ||
+            h.endsWith('.appspot.com') ||
+            h.endsWith('.up.railway.app') ||
+            !process.env.K_SERVICE)
+        ) {
+          learnedRailway = h;
+        }
       } catch {
         // ignore invalid URL
       }
@@ -161,6 +169,7 @@ export class BotDeploymentEngine {
 
     const rawOrigin =
       (railwayDomain ? `https://${railwayDomain}` : '') ||
+      process.env.CLOUD_RUN_SERVICE_URL?.trim() ||
       process.env.APP_URL?.trim() ||
       process.env.PUBLIC_URL?.trim() ||
       process.env.RENDER_EXTERNAL_URL?.trim() ||

@@ -1,12 +1,20 @@
 services:
   - type: web
-    name: lyri
+    name: lyrihost
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
-      - key: RESEND_API_KEY
-        sync: false
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      # Optional keys (add these in the Render Dashboard -> Environment if needed):
+      # - key: BREVO_API_KEY
+      #   sync: false
+      # - key: BREVO_FROM_EMAIL
+      #   value: Lyrihost <you@example.com>
+      # - key: GITHUB_TOKEN
+      #   sync: false
